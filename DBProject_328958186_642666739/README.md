@@ -17,13 +17,13 @@ Designed using Google AI Studio.
 
 Includes:
 - Destinations screen
-![Destinations](Stage_1/UI_Screens/ExploreDestination.png)
+![Destinations](Stage_1/UI_Screens\screens/Explore_Destinations.png)
 - Deal details
-![Deal Details](Stage_1/UI_Screens/DealDetails.png)
+![Deal Details](Stage_1/UI_Screens\screens/Deal_Details.png)
 - Traveler information
-![Traveler Information](Stage_1/UI_Screens/TravelerInformation.png)
+![Traveler Information](Stage_1/UI_Screens\screens/Traveler_Information.png)
 - Payments
-![Payments](Stage_1/UI_Screens/Payments.png)
+![Payments](Stage_1/UI_Screens\screens/Payments.png)
 
 
 📎 Link to project:
