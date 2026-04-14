@@ -17,13 +17,13 @@ Designed using Google AI Studio.
 
 Includes:
 - Destinations screen
-![Destinations](Stage_1/UI_Screens\screens/Explore_Destinations.png)
+  ![Destinations](Stage_1/UI_Screens\screens/Explore_Destinations.png)
 - Deal details
-![Deal Details](Stage_1/UI_Screens\screens/Deal_Details.png)
+  ![Deal Details](Stage_1/UI_Screens\screens/Deal_Details.png)
 - Traveler information
-![Traveler Information](Stage_1/UI_Screens\screens/Traveler_Information.png)
+  ![Traveler Information](Stage_1/UI_Screens\screens/Traveler_Information.png)
 - Payments
-![Payments](Stage_1/UI_Screens\screens/Payments.png)
+  ![Payments](Stage_1/UI_Screens\screens/Payments.png)
 
 
 📎 Link to project:
@@ -34,7 +34,7 @@ Includes:
 #  Database Design
 
 ## ERD
- ![ERD](Stage_1/ERD/ERD.png)
+![ERD](Stage_1/ERD/ERD.png)
 
 ## DSD
 ![DSD](Stage_1/DSD/DSD.png)
@@ -55,9 +55,9 @@ The system uses relationships between tables and includes DATE fields where need
 #  Data Insertion Methods
 We used 3 methods:
 
-1. SQL INSERT scripts  
-2. Python data generation  
-3. CSV / external import tools  
+1. SQL INSERT scripts
+2. Python data generation
+3. CSV / external import tools
 
 ---
 
