@@ -5,6 +5,7 @@
 - Sara Alvesson (ID: 328958186)
 
 ## Table of Contents
+
 -Students
 -Project Overview
 -System Screens
@@ -13,8 +14,8 @@
 -DSD
 -Database Structure
 -Data Insertion Methods
+-Backup
 
-Backup
 ---
 
 # Project Overview
