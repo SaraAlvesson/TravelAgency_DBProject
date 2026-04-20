@@ -4,6 +4,17 @@
 - Esther Rivka Kravitz  (ID: 642666739)
 - Sara Alvesson (ID: 328958186)
 
+## Table of Contents
+-Students
+-Project Overview
+-System Screens
+-Database Design
+-ERD
+-DSD
+-Database Structure
+-Data Insertion Methods
+
+Backup
 ---
 
 # Project Overview
