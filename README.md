@@ -6,15 +6,15 @@
 
 ## Table of Contents
 
--Students
--Project Overview
--System Screens
--Database Design
--ERD
--DSD
--Database Structure
--Data Insertion Methods
--Backup
+- Students
+- Project Overview
+- System Screens
+- Database Design
+- ERD
+- DSD
+- Database Structure
+- Data Insertion Methods
+- Backup
 
 ---
 
