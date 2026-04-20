@@ -1,5 +1,7 @@
 # Travel Agency Database Project
 
+##  Stage 1
+
 ##  Students
 - Esther Rivka Kravitz  (ID: 642666739)
 - Sara Alvesson (ID: 328958186)

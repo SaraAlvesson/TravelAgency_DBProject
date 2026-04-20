@@ -26,5 +26,20 @@ with open('big_data_final.sql', 'w', encoding='utf-8') as f:
         f.write(
             f"INSERT INTO BOOKINGS (booking_id, booking_date, travelers_count, status, customer_id, package_id, agent_id) "
             f"VALUES ({i}, TO_DATE('2026-03-18', 'YYYY-MM-DD'), {random.randint(1, 5)}, 'Confirmed', {cust_id}, {pkg_id}, {agent_id});\n")
+    # 4. הוספת עוד 500 תשלומים (ממשיך מ-5000)
+    f.write("\n-- הוספת עוד 500 תשלומים\n")
+    payment_methods = ['Credit Card', 'Cash', 'PayPal', 'Bank Transfer']
+    payment_statuses = ['Paid', 'Pending', 'Failed', 'Refunded']
 
+    for i in range(5001, 5501):
+        amount = round(random.uniform(100, 10000), 2)
+        month = random.randint(1, 12)
+        day = random.randint(1, 28)
+        booking_id = random.randint(1, 20000)
+
+        f.write(
+            f"INSERT INTO PAYMENTS (payment_id, amount, payment_date, payment_method, payment_status, booking_id) "
+            f"VALUES ({i}, {amount}, TO_DATE('2026-{month:02d}-{day:02d}', 'YYYY-MM-DD'), "
+            f"'{random.choice(payment_methods)}', '{random.choice(payment_statuses)}', {booking_id});\n"
+        )
 print("Success! Created 'big_data_final.sql' in your folder.")
