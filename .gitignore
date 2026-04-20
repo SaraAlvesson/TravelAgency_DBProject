@@ -3,7 +3,8 @@
 .env.*
 *.env
 
-
+#  --- 
+docker-compose.yml backup/
 backup/
 
 # Byte-compiled / optimized / DLL files

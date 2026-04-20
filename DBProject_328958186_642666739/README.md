@@ -17,13 +17,13 @@ Designed using Google AI Studio.
 
 Includes:
 - Destinations screen
-  ![Destinations](Stage_1/UI_Screens\screens/Explore_Destinations.png)
+  ![Destinations](Stage_1/Screens/UI_Screens/Explore_Destinations.png)
 - Deal details
-  ![Deal Details](Stage_1/UI_Screens\screens/Deal_Details.png)
+  ![Deal Details](Stage_1/Screens/UI_Screens/Deal_Details.png)
 - Traveler information
-  ![Traveler Information](Stage_1/UI_Screens\screens/Traveler_Information.png)
+  ![Traveler Information](Stage_1/Screens/UI_Screens/Traveler_Information.png)
 - Payments
-  ![Payments](Stage_1/UI_Screens\screens/Payments.png)
+  ![Payments](Stage_1/Screens/UI_Screens/Payments.png)
 
 
 📎 Link to project:
@@ -56,18 +56,18 @@ The system uses relationships between tables and includes DATE fields where need
 We used 3 methods:
 
 1. SQL INSERT scripts
-2. Python data generation
-3. CSV / external import tools
 
+2. Python data generation
+
+3. External Tool (Mockaroo Website)
+![Mockaroo](Stage_1/Screens/Mockaroo.png)
 ---
 
 #  Backup
 A full database backup was created and tested successfully.
+![Backup](Stage_1/Screens/Restore&Backup.png)
+![Backup](Stage_1/Screens/Restore&Backup1.png)
 
 File:
 Backup_24032026.backup
 
----
-
-# Design Notes
-The database is normalized up to 3NF and follows relational database principles.
