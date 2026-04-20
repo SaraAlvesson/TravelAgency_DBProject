@@ -17,13 +17,13 @@ Designed using Google AI Studio.
 
 Includes:
 - Destinations screen
-  ![Destinations](Stage_1/Screens/UI_Screens/Explore_Destinations.png)
+  ![Destinations](DBProject_328958186_642666739/Stage_1/Screens/UI_Screens/Explore_Destinations.png)
 - Deal details
-  ![Deal Details](Stage_1/Screens/UI_Screens/Deal_Details.png)
+  ![Deal Details](DBProject_328958186_642666739/Stage_1/Screens/UI_Screens/Deal_Details.png)
 - Traveler information
-  ![Traveler Information](Stage_1/Screens/UI_Screens/Traveler_Information.png)
+  ![Traveler Information](DBProject_328958186_642666739/Stage_1/Screens/UI_Screens/Traveler_Information.png)
 - Payments
-  ![Payments](Stage_1/Screens/UI_Screens/Payments.png)
+  ![Payments](DBProject_328958186_642666739/Stage_1/Screens/UI_Screens/Payments.png)
 
 
 📎 Link to project:
@@ -34,10 +34,10 @@ Includes:
 #  Database Design
 
 ## ERD
-![ERD](Stage_1/ERD/ERD.png)
+![ERD](DBProject_328958186_642666739/Stage_1/ERD/ERD.png)
 
 ## DSD
-![DSD](Stage_1/DSD/DSD.png)
+![DSD](DBProject_328958186_642666739/Stage_1/DSD/DSD.png)
 ---
 
 # Database Structure
@@ -60,13 +60,13 @@ We used 3 methods:
 2. Python data generation
 
 3. External Tool (Mockaroo Website)
-![Mockaroo](Stage_1/Screens/Mockaroo.png)
+![Mockaroo](DBProject_328958186_642666739/Stage_1/Screens/Mockaroo.png)
 ---
 
 #  Backup
 A full database backup was created and tested successfully.
-![Backup](Stage_1/Screens/Restore&Backup.png)
-![Backup](Stage_1/Screens/Restore&Backup1.png)
+![Backup](DBProject_328958186_642666739/Stage_1/Screens/Restore&Backup.png)
+![Backup](DBProject_328958186_642666739/Stage_1/Screens/Restore&Backup1.png)
 
 File:
 Backup_24032026.backup
