@@ -85,3 +85,290 @@ A full database backup was created and tested successfully.
 File:
 Backup_24032026.backup
 
+
+---
+
+# Stage 2 – Queries and Constraints
+
+## Project Overview – Stage 2
+
+In this stage, we performed querying operations on the database.
+The goal was to extract meaningful information using advanced SQL queries, and to improve data integrity using constraints and indexes.
+
+The queries were designed according to the system screens, so they can later be integrated into the application interface.
+
+---
+
+## SELECT Queries
+
+### SELECT 1 – Version 1
+
+**Description:**
+(תיאור השאילתא – מה היא מחזירה ולמה זה שימושי למערכת)
+
+**Query:**
+
+```sql
+-- paste query here
+```
+
+**Execution:**
+(צילום הרצה)
+
+**Result:**
+(צילום תוצאה – עד 5 שורות)
+
+---
+
+### SELECT 1 – Version 2
+
+**Description:**
+Same goal using a different SQL approach.
+
+**Query:**
+
+```sql
+-- paste query here
+```
+
+**Execution:**
+(צילום)
+
+**Result:**
+(צילום)
+
+**Efficiency Comparison:**
+Version 1 is more efficient because it uses (JOIN / index usage / פחות סריקות).
+Version 2 uses (subquery / nested query) which may be slower.
+
+---
+
+### SELECT 2 – Version 1
+
+(אותו מבנה)
+
+### SELECT 2 – Version 2
+
+---
+
+### SELECT 3 – Version 1
+
+### SELECT 3 – Version 2
+
+---
+
+### SELECT 4 – Version 1
+
+### SELECT 4 – Version 2
+
+---
+
+### SELECT 5
+
+**Description:**
+**Query:**
+**Result:**
+
+---
+
+### SELECT 6
+
+### SELECT 7
+
+### SELECT 8
+
+---
+
+## UPDATE Queries
+
+### UPDATE 1
+
+**Description:**
+(מה עודכן ולמה)
+
+**Query:**
+
+```sql
+```
+
+**Before:**
+(צילום)
+
+**After:**
+(צילום)
+
+---
+
+### UPDATE 2
+
+### UPDATE 3
+
+---
+
+## DELETE Queries
+
+### DELETE 1
+
+**Description:**
+
+**Query:**
+
+```sql
+```
+
+**Before:**
+(צילום)
+
+**After:**
+(צילום)
+
+---
+
+### DELETE 2
+
+### DELETE 3
+
+---
+
+## Constraints
+
+### Constraint 1 – Payment Method
+
+**Description:**
+Restricts payment method to valid values only.
+
+**Query:**
+
+```sql
+ALTER TABLE Payments
+ADD CONSTRAINT chk_payment_method
+CHECK (payment_method IN ('Credit Card', 'Cash', 'PayPal', 'Bank Transfer'));
+```
+
+**Test:**
+
+```sql
+-- should fail
+INSERT INTO Payments (payment_method) VALUES ('Bitcoin');
+```
+
+---
+
+### Constraint 2 – Hotel Rating
+
+**Description:**
+Ensures hotel rating is between 1 and 5.
+
+**Query:**
+
+```sql
+ALTER TABLE Hotels
+ADD CONSTRAINT chk_hotel_rating
+CHECK (rating >= 1 AND rating <= 5);
+```
+
+**Test:**
+
+```sql
+-- should fail
+INSERT INTO Hotels (rating) VALUES (6);
+```
+
+---
+
+### Constraint 3 – Flight Dates
+
+**Description:**
+Ensures return date is not before departure date.
+
+**Query:**
+
+```sql
+ALTER TABLE Flights
+ADD CONSTRAINT chk_flight_dates
+CHECK (return_date >= departure_date);
+```
+
+**Test:**
+
+```sql
+-- should fail
+UPDATE Flights
+SET return_date = departure_date - INTERVAL '1 day';
+```
+
+---
+
+## ROLLBACK and COMMIT
+
+### ROLLBACK Example
+
+1. Perform UPDATE
+2. Check changed data
+3. Execute:
+
+```sql
+ROLLBACK;
+```
+
+4. Data returns to original state
+
+(להוסיף צילומים)
+
+---
+
+### COMMIT Example
+
+1. Perform UPDATE
+2. Execute:
+
+```sql
+COMMIT;
+```
+
+3. Changes remain saved
+
+(להוסיף צילומים)
+
+---
+
+## Indexes
+
+### Index 1 – Customers Email
+
+**Query:**
+
+```sql
+CREATE INDEX idx_customer_email ON CUSTOMERS(email);
+```
+
+**Before:**
+(זמן ריצה)
+
+**After:**
+(זמן ריצה)
+
+**Explanation:**
+Improves performance when searching customers by email.
+
+---
+
+### Index 2
+
+(למלא)
+
+### Index 3
+
+(למלא)
+
+---
+
+## Summary – Stage 2
+
+In this stage, we implemented complex SQL queries, added constraints to ensure data validity, and created indexes to improve performance.
+
+We also demonstrated transaction control using ROLLBACK and COMMIT.
+
+This stage improved both the functionality and reliability of the database system.
+
+
