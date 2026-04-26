@@ -8,7 +8,6 @@
 
 ## Table of Contents
 
-- Students
 - Project Overview
 - System Screens
 - Database Design
