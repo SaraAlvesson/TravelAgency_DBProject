@@ -152,9 +152,11 @@ WHERE booking_id IN (SELECT booking_id FROM BOOKINGS WHERE status = 'Cancelled')
 DELETE FROM VACATIONPACKAGES
 WHERE package_id NOT IN (SELECT DISTINCT package_id FROM BOOKINGS);
 
--- DELETE 3: מחיקת לקוחות שלא ביצעו אף פעילות/הזמנה ב-5 השנים האחרונות
-DELETE FROM CUSTOMERS
-WHERE customer_id NOT IN (
-    SELECT customer_id FROM BOOKINGS
-    WHERE EXTRACT(YEAR FROM booking_date) > EXTRACT(YEAR FROM CURRENT_DATE) - 5
+-- DELETE 3: מחיקת תשלומים שלא הושלמו עבור הזמנות ישנות
+DELETE FROM PAYMENTS
+WHERE payment_status <> 'Completed'
+AND booking_id IN (
+    SELECT booking_id
+    FROM BOOKINGS
+    WHERE booking_date < CURRENT_DATE - INTERVAL '1 year'
 );

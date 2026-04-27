@@ -103,12 +103,19 @@ The queries were designed according to the system screens, so they can later be 
 ### SELECT 1 – Version 1
 
 **Description:**
-(תיאור השאילתא – מה היא מחזירה ולמה זה שימושי למערכת)
+This query finds customers who booked a vacation package to Paris.  
+It joins Customers, Bookings, VacationPackages, Flights and Destinations, and displays useful customer details for the GUI.
 
 **Query:**
 
 ```sql
--- paste query here
+SELECT DISTINCT c.first_name, c.last_name, c.email, d.city
+FROM CUSTOMERS c
+JOIN BOOKINGS b ON c.customer_id = b.customer_id
+JOIN VACATIONPACKAGES vp ON b.package_id = vp.package_id
+JOIN FLIGHTS f ON vp.flight_id = f.flight_id
+JOIN DESTINATIONS d ON f.destination_id = d.destination_id
+WHERE d.city = 'Lyon';
 ```
 
 **Execution:**
