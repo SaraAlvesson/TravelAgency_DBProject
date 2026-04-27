@@ -15,7 +15,7 @@ JOIN BOOKINGS b ON c.customer_id = b.customer_id
 JOIN VACATIONPACKAGES vp ON b.package_id = vp.package_id
 JOIN FLIGHTS f ON vp.flight_id = f.flight_id
 JOIN DESTINATIONS d ON f.destination_id = d.destination_id
-WHERE d.city = 'Paris';
+WHERE d.city = 'Sosnovka';
 
 -- צורה ב' (Nested Sub-Queries עם IN)
 SELECT first_name, last_name, email FROM CUSTOMERS
@@ -134,11 +134,11 @@ UPDATE FLIGHTS
 SET price = price * 1.10
 WHERE destination_id IN (SELECT destination_id FROM DESTINATIONS WHERE country = 'USA');
 
--- UPDATE 2: עדכון סטטוס הזמנות ל-'Confirmed' עבור לקוחות ששילמו את מלוא הסכום
+-- UPDATE 2: עדכון סטטוס הזמנות שלא שולמו ל-'Payment Pending'
 UPDATE BOOKINGS
-SET status = 'Confirmed'
-WHERE booking_id IN (SELECT booking_id FROM PAYMENTS WHERE payment_status = 'Completed');
-
+SET status = 'Payment Pending'
+WHERE booking_id IN (SELECT booking_id FROM PAYMENTS WHERE payment_status <> 'Paid'
+);
 -- UPDATE 3: מתן הנחה לחבילות נופש שמתחילות בחודשי החורף (פירוק תאריך ב-Update)
 UPDATE VACATIONPACKAGES
 SET price_per_person = price_per_person * 0.9

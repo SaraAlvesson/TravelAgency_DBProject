@@ -43573,4 +43573,10 @@ INSERT INTO PAYMENTS (payment_id, amount, payment_date, payment_method, payment_
 INSERT INTO PAYMENTS (payment_id, amount, payment_date, payment_method, payment_status, booking_id) VALUES (5499, 1216.19, TO_DATE('2026-02-01', 'YYYY-MM-DD'), 'Bank Transfer', 'Refunded', 5769);
 INSERT INTO PAYMENTS (payment_id, amount, payment_date, payment_method, payment_status, booking_id) VALUES (5500, 4932.1, TO_DATE('2026-11-12', 'YYYY-MM-DD'), 'PayPal', 'Refunded', 4668);
 
+-- Fix invalid flight dates before adding constraints
+UPDATE FLIGHTS
+SET return_date = departure_date + INTERVAL '7 days'
+WHERE return_date < departure_date;
+
 commit;
+

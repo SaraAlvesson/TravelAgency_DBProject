@@ -391,52 +391,167 @@ WHERE EXTRACT(MONTH FROM c.birth_date) = EXTRACT(MONTH FROM f.departure_date);
 
 ## UPDATE Queries
 
-### UPDATE 1
+### UPDATE 1 – Increase flight prices to United States by 10%
 
 **Description:**
-(מה עודכן ולמה)
+השאילתה מעדכנת את מחיר כל הטיסות ליעדים בארצות הברית ומעלה את המחיר ב־10%.
 
 **Query:**
 
 ```sql
+UPDATE FLIGHTS
+SET price = price * 1.10
+WHERE destination_id IN (
+    SELECT destination_id
+    FROM DESTINATIONS
+    WHERE country = 'United States'
+);
 ```
 
 **Before:**
-(צילום)
+צילום
+
+**Execution:**
+צילום
 
 **After:**
-(צילום)
+צילום
 
 ---
 
-### UPDATE 2
+### UPDATE 2 – Mark unpaid bookings as Payment Pending
 
-### UPDATE 3
+**Description:**  
+השאילתה מעדכנת סטטוס הזמנות שלא בוצע עבורן תשלום תקין ל־Payment Pending.  
+המטרה היא לסמן הזמנות שדורשות טיפול נוסף לפני אישור סופי, למשל הזמנות עם תשלום Pending, Failed או Refunded.
+
+**Query:**
+
+```sql
+UPDATE BOOKINGS
+SET status = 'Payment Pending'
+WHERE booking_id IN (
+    SELECT booking_id
+    FROM PAYMENTS
+    WHERE payment_status <> 'Paid'
+);
+```
+
+**Before:**
+צילום
+
+**Execution:**
+צילום
+
+**After:**
+צילום
+
+---
+
+### UPDATE 3 – Apply discount to winter vacation packages
+
+**Description:**
+השאילתה נותנת הנחה של 10% לחבילות נופש שמתחילות בחודשי החורף.
+
+**Query:**
+
+```sql
+UPDATE VACATIONPACKAGES
+SET price_per_person = price_per_person * 0.9
+WHERE EXTRACT(MONTH FROM start_date) IN (12, 1, 2);
+```
+
+**Before:**
+צילום
+
+**Execution:**
+צילום
+
+**After:**
+צילום
 
 ---
 
 ## DELETE Queries
 
-### DELETE 1
+### DELETE 1 – Delete payments for cancelled bookings
 
 **Description:**
+השאילתה מוחקת תשלומים ששייכים להזמנות שבוטלו.
 
 **Query:**
 
 ```sql
+DELETE FROM PAYMENTS
+WHERE booking_id IN (
+    SELECT booking_id
+    FROM BOOKINGS
+    WHERE status = 'Cancelled'
+);
 ```
 
 **Before:**
-(צילום)
+צילום
+
+**Execution:**
+צילום
 
 **After:**
-(צילום)
+צילום
 
 ---
 
-### DELETE 2
+### DELETE 2 – Delete unused vacation packages
 
-### DELETE 3
+**Description:**
+השאילתה מוחקת חבילות נופש שלא קיימת עבורן אף הזמנה.
+
+**Query:**
+
+```sql
+DELETE FROM VACATIONPACKAGES
+WHERE package_id NOT IN (
+    SELECT DISTINCT package_id
+    FROM BOOKINGS
+);
+```
+
+**Before:**
+צילום
+
+**Execution:**
+צילום
+
+**After:**
+צילום
+
+---
+
+### DELETE 3 – Delete old incomplete payments
+
+**Description:**
+השאילתה מוחקת תשלומים שלא הושלמו עבור הזמנות ישנות משנה.
+
+**Query:**
+
+```sql
+DELETE FROM PAYMENTS
+WHERE payment_status <> 'Completed'
+AND booking_id IN (
+    SELECT booking_id
+    FROM BOOKINGS
+    WHERE booking_date < CURRENT_DATE - INTERVAL '1 year'
+);
+```
+
+**Before:**
+צילום
+
+**Execution:**
+צילום
+
+**After:**
+צילום
 
 ---
 
@@ -445,7 +560,7 @@ WHERE EXTRACT(MONTH FROM c.birth_date) = EXTRACT(MONTH FROM f.departure_date);
 ### Constraint 1 – Payment Method
 
 **Description:**
-Restricts payment method to valid values only.
+האילוץ מגביל את שיטת התשלום לערכים תקינים בלבד: כרטיס אשראי, מזומן, PayPal או העברה בנקאית.
 
 **Query:**
 
@@ -455,19 +570,15 @@ ADD CONSTRAINT chk_payment_method
 CHECK (payment_method IN ('Credit Card', 'Cash', 'PayPal', 'Bank Transfer'));
 ```
 
-**Test:**
-
-```sql
--- should fail
-INSERT INTO Payments (payment_method) VALUES ('Bitcoin');
-```
+**Test – Expected Error:**
+צילום
 
 ---
 
 ### Constraint 2 – Hotel Rating
 
 **Description:**
-Ensures hotel rating is between 1 and 5.
+האילוץ מוודא שדירוג מלון יהיה בין 1 ל־5 בלבד.
 
 **Query:**
 
@@ -477,19 +588,15 @@ ADD CONSTRAINT chk_hotel_rating
 CHECK (rating >= 1 AND rating <= 5);
 ```
 
-**Test:**
-
-```sql
--- should fail
-INSERT INTO Hotels (rating) VALUES (6);
-```
+**Test – Expected Error:**
+צילום
 
 ---
 
 ### Constraint 3 – Flight Dates
 
 **Description:**
-Ensures return date is not before departure date.
+ אילוץ שמוודא שתאריך החזרה אינו מוקדם מתאריך היציאה.
 
 **Query:**
 
@@ -499,13 +606,8 @@ ADD CONSTRAINT chk_flight_dates
 CHECK (return_date >= departure_date);
 ```
 
-**Test:**
-
-```sql
--- should fail
-UPDATE Flights
-SET return_date = departure_date - INTERVAL '1 day';
-```
+**Test – Expected Error:**
+צילום
 
 ---
 
@@ -513,72 +615,146 @@ SET return_date = departure_date - INTERVAL '1 day';
 
 ### ROLLBACK Example
 
-1. Perform UPDATE
-2. Check changed data
-3. Execute:
+**Description:**
+בדוגמה זו מתבצע עדכון זמני למחירי המלונות. לאחר מכן מופעלת פקודת ROLLBACK כדי לבטל את השינוי ולהחזיר את הנתונים למצב הקודם.
+
+**Query:**
 
 ```sql
+BEGIN;
+
+UPDATE Hotels
+SET price_per_night = price_per_night + 5000;
+
+SELECT * FROM Hotels LIMIT 3;
+
 ROLLBACK;
+
+SELECT * FROM Hotels LIMIT 3;
 ```
 
-4. Data returns to original state
+**Before:**
+צילום
 
-(להוסיף צילומים)
+**After UPDATE:**
+צילום
+
+**ROLLBACK:**
+צילום
+
+**After ROLLBACK:**
+צילום
 
 ---
 
 ### COMMIT Example
 
-1. Perform UPDATE
-2. Execute:
-
-```sql
-COMMIT;
-```
-
-3. Changes remain saved
-
-(להוסיף צילומים)
-
----
-
-## Indexes
-
-### Index 1 – Customers Email
+**Description:**
+בדוגמה זו מתבצע עדכון לדירוג של שלושת המלונות הראשונים. לאחר מכן מופעלת פקודת COMMIT כדי לשמור את השינוי בבסיס הנתונים.
 
 **Query:**
 
 ```sql
-CREATE INDEX idx_customer_email ON CUSTOMERS(email);
+BEGIN;
+
+UPDATE Hotels
+SET rating = 5
+WHERE hotel_id <= 3;
+
+SELECT * FROM Hotels WHERE hotel_id <= 3;
+
+COMMIT;
+
+SELECT * FROM Hotels WHERE hotel_id <= 3;
 ```
 
 **Before:**
-(זמן ריצה)
+צילום
 
-**After:**
-(זמן ריצה)
+**After UPDATE:**
+צילום
+
+**COMMIT:**
+צילום
+
+**After COMMIT:**
+צילום
+---
+
+## Indexes
+
+### Index 1 – Customer Phone
+
+**Description:**
+האינדקס נועד לשפר חיפוש לקוחות לפי מספר טלפון. לפני הוספת האינדקס נדרשה סריקה מלאה של הטבלה, ולאחר הוספתו ניתן לבצע חיפוש יעיל יותר לפי phone.
+
+**Query:**
+```sql
+CREATE INDEX idx_customer_phone ON CUSTOMERS(phone);
+```
+
+**Before – Execution Time:**
+צילום (Seq Scan)
+
+**After – Execution Time:**
+צילום (Index Scan)
 
 **Explanation:**
-Improves performance when searching customers by email.
+לפני יצירת האינדקס בוצעה סריקה מלאה של הטבלה (Seq Scan), כלומר מעבר על כל הרשומות.  
+לאחר יצירת האינדקס בוצע Index Scan, שמאפשר גישה מהירה לרשומות לפי מספר טלפון, ולכן זמן הריצה השתפר משמעותית.
 
 ---
 
-### Index 2
+### Index 2 – Payment by Booking
 
-(למלא)
+**Description:**
+האינדקס נועד לשפר חיפוש תשלומים לפי מזהה הזמנה (booking_id), למשל לצורך הצגת כל התשלומים של הזמנה מסוימת במערכת.
 
-### Index 3
+**Query:**
+```sql
+CREATE INDEX idx_payment_booking ON PAYMENTS(booking_id);
+```
 
-(למלא)
+**Before – Execution Time:**
+צילום (Seq Scan)
+
+**After – Execution Time:**
+צילום (Index Scan)
+
+**Explanation:**
+לפני יצירת האינדקס בוצעה סריקה מלאה של הטבלה (Seq Scan).
+לאחר יצירת האינדקס המערכת משתמשת ב־Index Scan כדי למצוא תשלומים לפי booking_id בצורה מהירה ויעילה יותר, תוך בדיקה של פחות שורות ושיפור זמן הריצה.
+
+---
+
+### Index 3 – Vacation Package Price
+
+**Description:**
+האינדקס נועד לשפר סינון חבילות נופש לפי מחיר לאדם.
+
+**Query:**
+```sql
+CREATE INDEX idx_package_price ON VacationPackages(price_per_person);
+```
+
+**Before – Execution Time:**
+צילום (Seq Scan)
+
+**After – Execution Time:**
+צילום (Index Scan)
+
+**Explanation:**
+לפני יצירת האינדקס בוצעה סריקה מלאה של הטבלה (Seq Scan).  
+לאחר יצירת האינדקס ניתן לבצע חיפוש וסינון לפי מחיר בצורה יעילה יותר באמצעות Index Scan, מה שמקצר את זמן הריצה של השאילתות.
 
 ---
 
 ## Summary – Stage 2
 
-In this stage, we implemented complex SQL queries, added constraints to ensure data validity, and created indexes to improve performance.
+In this stage, we implemented complex SQL queries, update queries, delete queries, constraints, indexes, and transaction control using ROLLBACK and COMMIT.
 
-We also demonstrated transaction control using ROLLBACK and COMMIT.
+The constraints improve data integrity and prevent invalid values from being inserted into the database.
 
-This stage improved both the functionality and reliability of the database system.
+The indexes improve query performance for common search fields such as customer email, flight date, and vacation package price.
 
-
+The ROLLBACK and COMMIT examples demonstrate control over database transactions and show how changes can either be cancelled or saved permanently.
