@@ -119,12 +119,11 @@ WHERE d.city = 'Lyon';
 ```
 
 **Execution:**
-(צילום הרצה)
-
+  ![Destinations](DBProject_328958186_642666739/Stage_2/Screens/Select/SelectCode_1A.png)
 **Result:**
-(צילום תוצאה – עד 5 שורות)
 
----
+![Destinations](DBProject_328958186_642666739/Stage_2/Screens/Select/SelectTable_1A.png)
+
 
 ### SELECT 1 – Version 2
 
@@ -132,56 +131,261 @@ WHERE d.city = 'Lyon';
 Same goal using a different SQL approach.
 
 **Query:**
-
 ```sql
--- paste query here
+SELECT first_name, last_name, email FROM CUSTOMERS
+WHERE customer_id IN (
+    SELECT customer_id FROM BOOKINGS WHERE package_id IN (
+        SELECT package_id FROM VACATIONPACKAGES WHERE flight_id IN (
+            SELECT flight_id FROM FLIGHTS WHERE destination_id IN (
+                SELECT destination_id FROM DESTINATIONS WHERE city = 'Paris'
+            )
+        )
+    )
+);
 ```
-
 **Execution:**
-(צילום)
+![Destinations](DBProject_328958186_642666739/Stage_2/Screens/Select/SelectCode_1B.png)
 
 **Result:**
-(צילום)
+![Destinations](DBProject_328958186_642666739/Stage_2/Screens/Select/SelectTable_1B.png)
 
 **Efficiency Comparison:**
 Version 1 is more efficient because it uses (JOIN / index usage / פחות סריקות).
 Version 2 uses (subquery / nested query) which may be slower.
 
 ---
-
 ### SELECT 2 – Version 1
 
-(אותו מבנה)
+**Description:**
+Identifies customers who have made a high-value payment (>100) using the EXISTS operator for better performance.
+
+**Query:**
+
+```sql
+SELECT c.customer_id, c.first_name, c.last_name
+FROM customers c
+WHERE EXISTS (
+    SELECT 1 FROM bookings b 
+    JOIN payments p ON b.booking_id = p.booking_id
+    WHERE b.customer_id = c.customer_id AND p.amount > 100
+)
+ORDER BY c.customer_id;
+
+
+```
+
+**Execution:**
+  ![Destinations](DBProject_328958186_642666739/Stage_2/Screens/Select/SelectCode_2A.png)
+**Result:**
+
+![Destinations](DBProject_328958186_642666739/Stage_2/Screens/Select/SelectTable_2A.png)
 
 ### SELECT 2 – Version 2
 
+**Description:**
+Same goal using a different SQL approach.
+
+**Query:**
+```sql
+SELECT DISTINCT c.customer_id, c.first_name, c.last_name
+FROM customers c
+JOIN bookings b ON c.customer_id = b.customer_id
+JOIN payments p ON b.booking_id = p.booking_id
+WHERE p.amount > 100
+ORDER BY c.customer_id;
+```
+**Execution:**
+![Destinations](DBProject_328958186_642666739/Stage_2/Screens/Select/SelectCode_2B.png)
+
+**Result:**
+![Destinations](DBProject_328958186_642666739/Stage_2/Screens/Select/SelectTable_2B.png)
+
+**Efficiency Comparison:**
+Version 1 (EXISTS) is more efficient because it stops searching as soon as it finds the first match for a customer (short-circuiting), while Version 2 must process all records and then perform a sort/filter to remove duplicates.
 ---
+
 
 ### SELECT 3 – Version 1
 
+**Description:**
+Description: Retrieves hotels priced higher than the average price within their specific destination.
+
+**Query:**
+
+```sql
+
+SQL
+SELECT h.hotel_name, h.price_per_night, d.city
+FROM hotels h
+JOIN destinations d ON h.destination_id = d.destination_id
+WHERE h.price_per_night > (
+    SELECT AVG(price_per_night) FROM hotels h2 WHERE h2.destination_id = h.destination_id
+)
+ORDER BY h.price_per_night DESC, h.hotel_name ASC;
+```
+
+**Execution:**
+  ![Destinations](DBProject_328958186_642666739/Stage_2/Screens/Select/SelectCode_3A.png)
+**Result:**
+
+![Destinations](DBProject_328958186_642666739/Stage_2/Screens/Select/SelectTable_3A.png)
+
 ### SELECT 3 – Version 2
 
----
+**Description:**
+Same goal using a different SQL approach.
 
+**Query:**
+```sql
+SELECT h.hotel_name, h.price_per_night, d.city
+FROM hotels h
+JOIN destinations d ON h.destination_id = d.destination_id
+JOIN (
+    SELECT destination_id, AVG(price_per_night) as avg_price 
+    FROM hotels 
+    GROUP BY destination_id
+) as avg_table ON h.destination_id = avg_table.destination_id
+WHERE h.price_per_night > avg_table.avg_price
+ORDER BY h.price_per_night DESC, h.hotel_name ASC;
+```
+**Execution:**
+![Destinations](DBProject_328958186_642666739/Stage_2/Screens/Select/SelectCode_3B.png)
+
+**Result:**
+![Destinations](DBProject_328958186_642666739/Stage_2/Screens/Select/SelectTable_3B.png)
+
+**Efficiency Comparison:**
+Version 2 is more efficient as it calculates the average per destination once, whereas the correlated sub-query in Version 1 runs for every single row in the Hotels table.
 ### SELECT 4 – Version 1
+
+**Description:**
+Finds customers whose total spending exceeds the overall average transaction amount in the system.
+
+**Query:**
+
+```sql
+SELECT c.first_name, c.last_name, SUM(p.amount) as total_spent
+FROM CUSTOMERS c
+JOIN BOOKINGS b ON c.customer_id = b.customer_id
+JOIN PAYMENTS p ON b.booking_id = p.booking_id
+GROUP BY c.customer_id, c.first_name, c.last_name
+HAVING SUM(p.amount) > (SELECT AVG(amount) FROM PAYMENTS);
+
+```
+
+**Execution:**
+  ![Destinations](DBProject_328958186_642666739/Stage_2/Screens/Select/SelectCode_4A.png)
+**Result:**
+
+![Destinations](DBProject_328958186_642666739/Stage_2/Screens/Select/SelectTable_4A.png)
 
 ### SELECT 4 – Version 2
 
----
+**Description:**
+Same goal using a different SQL approach.
+
+**Query:**
+```sql
+SELECT t.first_name, t.last_name, t.total_spent
+FROM (
+    SELECT c.first_name, c.last_name, SUM(p.amount) as total_spent
+    FROM CUSTOMERS c
+    JOIN BOOKINGS b ON c.customer_id = b.customer_id
+    JOIN PAYMENTS p ON b.booking_id = p.booking_id
+    GROUP BY c.customer_id, c.first_name, c.last_name
+) as t
+WHERE t.total_spent > (SELECT AVG(amount) FROM PAYMENTS);
+```
+**Execution:**
+![Destinations](DBProject_328958186_642666739/Stage_2/Screens/Select/SelectCode_4B.png)
+
+**Result:**
+![Destinations](DBProject_328958186_642666739/Stage_2/Screens/Select/SelectTable_4B.png)
+
+**Efficiency Comparison:**
+Version 1 is typically faster as the HAVING clause filters data during the aggregation process, whereas Version 2 creates an intermediate result set before filtering.
 
 ### SELECT 5
 
 **Description:**
+Calculates the total number of transactions and monthly revenue by extracting Year and Month from the payment date.
+
 **Query:**
+```sql
+SELECT EXTRACT(YEAR FROM payment_date) as Year, EXTRACT(MONTH FROM payment_date) as Month,
+       COUNT(payment_id) as total_transactions, SUM(amount) as monthly_revenue
+FROM PAYMENTS
+GROUP BY EXTRACT(YEAR FROM payment_date), EXTRACT(MONTH FROM payment_date)
+ORDER BY Year DESC, Month DESC;
+```
+**Execution:**
+![Destinations](DBProject_328958186_642666739/Stage_2/Screens/Select/SelectCode_5.png)
+
 **Result:**
-
----
-
+![Destinations](DBProject_328958186_642666739/Stage_2/Screens/Select/SelectTable_5.png)
 ### SELECT 6
 
+**Description:**
+
+Lists popular vacation packages featuring hotels with 4+ stars and flights originating outside of Israel.
+**Query:**
+```sql
+SELECT vp.package_name, h.hotel_name, h.rating, f.airline, d.country
+FROM VACATIONPACKAGES vp
+JOIN HOTELS h ON vp.hotel_id = h.hotel_id
+JOIN FLIGHTS f ON vp.flight_id = f.flight_id
+JOIN DESTINATIONS d ON f.destination_id = d.destination_id
+WHERE h.rating >= 4 AND f.origin <> 'Israel'
+ORDER BY h.rating DESC;
+```
+**Execution:**
+![Destinations](DBProject_328958186_642666739/Stage_2/Screens/Select/SelectCode_6.png)
+
+**Result:**
+![Destinations](DBProject_328958186_642666739/Stage_2/Screens/Select/SelectTable_6.png)
 ### SELECT 7
 
+**Description:**
+
+Identifies agents who have managed more bookings than the average number of bookings per agent.
+
+**Query:**
+```sql
+SELECT a.first_name, a.last_name, COUNT(b.booking_id) as total_bookings
+FROM AGENTS a
+JOIN BOOKINGS b ON a.agent_id = b.agent_id
+GROUP BY a.agent_id, a.first_name, a.last_name
+HAVING COUNT(b.booking_id) > (
+    SELECT AVG(booking_count) FROM (SELECT COUNT(booking_id) as booking_count FROM BOOKINGS GROUP BY agent_id) as sub
+);
+```
+**Execution:**
+![Destinations](DBProject_328958186_642666739/Stage_2/Screens/Select/SelectCode_7.png)
+
+**Result:**
+![Destinations](DBProject_328958186_642666739/Stage_2/Screens/Select/SelectTable_7.png)
 ### SELECT 8
+
+**Description:**
+
+Identifies customers who are flying during their birthday month for marketing promotions.
+**Query:**
+```sql
+SELECT c.first_name, c.last_name, c.birth_date, f.departure_date, d.city
+FROM CUSTOMERS c
+JOIN BOOKINGS b ON c.customer_id = b.customer_id
+JOIN VACATIONPACKAGES vp ON b.package_id = vp.package_id
+JOIN FLIGHTS f ON vp.flight_id = f.flight_id
+JOIN DESTINATIONS d ON f.destination_id = d.destination_id
+WHERE EXTRACT(MONTH FROM c.birth_date) = EXTRACT(MONTH FROM f.departure_date);
+```
+**Execution:**
+![Destinations](DBProject_328958186_642666739/Stage_2/Screens/Select/SelectCode_8.png)
+
+**Result:**
+![Destinations](DBProject_328958186_642666739/Stage_2/Screens/Select/SelectTable_8.png)
+
+---
 
 ---
 
