@@ -144,19 +144,37 @@ UPDATE VACATIONPACKAGES
 SET price_per_person = price_per_person * 0.9
 WHERE EXTRACT(MONTH FROM start_date) IN (12, 1, 2);
 
--- DELETE 1: מחיקת תשלומים ישנים של הזמנות שבוטלו (שימוש ב-Subquery)
+-- DELETE 1: מחיקת תשלומים עבור הזמנות מהשנה המוקדמת ביותר במערכת
 DELETE FROM PAYMENTS
-WHERE booking_id IN (SELECT booking_id FROM BOOKINGS WHERE status = 'Cancelled');
+WHERE booking_id IN (
+    SELECT b.booking_id
+    FROM BOOKINGS b
+    WHERE EXTRACT(YEAR FROM b.booking_date) = (
+        SELECT MIN(EXTRACT(YEAR FROM booking_date))
+        FROM BOOKINGS
+    )
+);
 
--- DELETE 2: מחיקת חבילות נופש שלא שויכו אליהן הזמנות מעולם
+-- DELETE 2: מחיקת הזמנות שלא שויך אליהן תשלום
+DELETE FROM BOOKINGS
+WHERE booking_id IN (
+    SELECT b.booking_id
+    FROM BOOKINGS b
+    WHERE NOT EXISTS (
+        SELECT 1
+        FROM PAYMENTS p
+        WHERE p.booking_id = b.booking_id
+    )
+);
+
+-- DELETE 3: מחיקת חבילות נופש שלא שויכו אליהן הזמנות
 DELETE FROM VACATIONPACKAGES
-WHERE package_id NOT IN (SELECT DISTINCT package_id FROM BOOKINGS);
-
--- DELETE 3: מחיקת תשלומים שלא הושלמו עבור הזמנות ישנות
-DELETE FROM PAYMENTS
-WHERE payment_status <> 'Completed'
-AND booking_id IN (
-    SELECT booking_id
-    FROM BOOKINGS
-    WHERE booking_date < CURRENT_DATE - INTERVAL '1 year'
+WHERE package_id IN (
+    SELECT vp.package_id
+    FROM VACATIONPACKAGES vp
+    WHERE NOT EXISTS (
+        SELECT 1
+        FROM BOOKINGS b
+        WHERE b.package_id = vp.package_id
+    )
 );

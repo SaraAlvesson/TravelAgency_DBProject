@@ -137,7 +137,7 @@ WHERE customer_id IN (
     SELECT customer_id FROM BOOKINGS WHERE package_id IN (
         SELECT package_id FROM VACATIONPACKAGES WHERE flight_id IN (
             SELECT flight_id FROM FLIGHTS WHERE destination_id IN (
-                SELECT destination_id FROM DESTINATIONS WHERE city = 'Paris'
+                SELECT destination_id FROM DESTINATIONS WHERE city = 'Lyon'
             )
         )
     )
@@ -474,19 +474,23 @@ WHERE EXTRACT(MONTH FROM start_date) IN (12, 1, 2);
 
 ## DELETE Queries
 
-### DELETE 1 – Delete payments for cancelled bookings
+### DELETE 1 – Delete payments for bookings from the earliest year
 
-**Description:**
-השאילתה מוחקת תשלומים ששייכים להזמנות שבוטלו.
+**Description:**  
+השאילתה מוחקת תשלומים ששייכים להזמנות מהשנה המוקדמת ביותר שקיימת במערכת.  
+השאילתה משתמשת בתת־שאילתה כדי למצוא את השנה המינימלית בטבלת BOOKINGS, ובפונקציית EXTRACT כדי לפרק את תאריך ההזמנה לפי שנה.
 
 **Query:**
 
 ```sql
 DELETE FROM PAYMENTS
 WHERE booking_id IN (
-    SELECT booking_id
-    FROM BOOKINGS
-    WHERE status = 'Cancelled'
+    SELECT b.booking_id
+    FROM BOOKINGS b
+    WHERE EXTRACT(YEAR FROM b.booking_date) = (
+        SELECT MIN(EXTRACT(YEAR FROM booking_date))
+        FROM BOOKINGS
+    )
 );
 ```
 
@@ -501,46 +505,56 @@ WHERE booking_id IN (
 
 ---
 
-### DELETE 2 – Delete unused vacation packages
+### DELETE 2 – Delete bookings without payments
 
-**Description:**
-השאילתה מוחקת חבילות נופש שלא קיימת עבורן אף הזמנה.
+**Description:**  
+השאילתה מוחקת הזמנות שלא שויך אליהן אף תשלום.  
+השאילתה משתמשת ב־NOT EXISTS ובתת־שאילתה כדי לבדוק אילו הזמנות אינן מופיעות בטבלת PAYMENTS.
+
+**Query:**
+
+```sql
+DELETE FROM BOOKINGS
+WHERE booking_id IN (
+    SELECT b.booking_id
+    FROM BOOKINGS b
+    WHERE NOT EXISTS (
+        SELECT 1
+        FROM PAYMENTS p
+        WHERE p.booking_id = b.booking_id
+    )
+);
+```
+
+**Before:**
+צילום
+
+**Execution:**
+צילום
+
+**After:**
+צילום
+
+---
+
+### DELETE 3 – Delete vacation packages without bookings
+
+**Description:**  
+השאילתה מוחקת חבילות נופש שלא שויכה אליהן אף הזמנה.  
+השאילתה משתמשת ב־NOT EXISTS ובתת־שאילתה כדי לבדוק אילו חבילות אינן מופיעות בטבלת BOOKINGS.
 
 **Query:**
 
 ```sql
 DELETE FROM VACATIONPACKAGES
-WHERE package_id NOT IN (
-    SELECT DISTINCT package_id
-    FROM BOOKINGS
-);
-```
-
-**Before:**
-צילום
-
-**Execution:**
-צילום
-
-**After:**
-צילום
-
----
-
-### DELETE 3 – Delete old incomplete payments
-
-**Description:**
-השאילתה מוחקת תשלומים שלא הושלמו עבור הזמנות ישנות משנה.
-
-**Query:**
-
-```sql
-DELETE FROM PAYMENTS
-WHERE payment_status <> 'Completed'
-AND booking_id IN (
-    SELECT booking_id
-    FROM BOOKINGS
-    WHERE booking_date < CURRENT_DATE - INTERVAL '1 year'
+WHERE package_id IN (
+    SELECT vp.package_id
+    FROM VACATIONPACKAGES vp
+    WHERE NOT EXISTS (
+        SELECT 1
+        FROM BOOKINGS b
+        WHERE b.package_id = vp.package_id
+    )
 );
 ```
 
