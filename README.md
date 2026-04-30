@@ -664,7 +664,7 @@ SELECT * FROM Hotels WHERE hotel_id <= 3; -- לראות שהשינוי נשמר
 ![Destinations](DBProject_328958186_642666739/Stage_2/Screens/Commit/Original.png)
 ![Destinations](DBProject_328958186_642666739/Stage_2/Screens/Commit/Update.png)
 ![Destinations](DBProject_328958186_642666739/Stage_2/Screens/Commit/Updated.png)
-![Destinations](DBProject_328958186_642666739/Stage_2/Screens/Commit/Commmit.png)
+![Destinations](DBProject_328958186_642666739/Stage_2/Screens/Commit/Commit.png)
 
 ---
 
