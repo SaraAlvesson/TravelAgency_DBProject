@@ -137,7 +137,7 @@ WHERE customer_id IN (
     SELECT customer_id FROM BOOKINGS WHERE package_id IN (
         SELECT package_id FROM VACATIONPACKAGES WHERE flight_id IN (
             SELECT flight_id FROM FLIGHTS WHERE destination_id IN (
-                SELECT destination_id FROM DESTINATIONS WHERE city = 'Paris'
+                SELECT destination_id FROM DESTINATIONS WHERE city = 'Lyon'
             )
         )
     )
@@ -256,6 +256,7 @@ ORDER BY h.price_per_night DESC, h.hotel_name ASC;
 
 **Efficiency Comparison:**
 Version 2 is more efficient as it calculates the average per destination once, whereas the correlated sub-query in Version 1 runs for every single row in the Hotels table.
+
 ### SELECT 4 – Version 1
 
 **Description:**
@@ -323,6 +324,7 @@ ORDER BY Year DESC, Month DESC;
 
 **Result:**
 ![Destinations](DBProject_328958186_642666739/Stage_2/Screens/Select/SelectTable_5.png)
+
 ### SELECT 6
 
 **Description:**
@@ -364,6 +366,7 @@ HAVING COUNT(b.booking_id) > (
 
 **Result:**
 ![Destinations](DBProject_328958186_642666739/Stage_2/Screens/Select/SelectTable_7.png)
+
 ### SELECT 8
 
 **Description:**
@@ -450,59 +453,88 @@ WHERE EXTRACT(MONTH FROM c.birth_date) = EXTRACT(MONTH FROM f.departure_date);
 
 **Description:**
 
+Deletes all payments associated with bookings from the earliest year موجود in the system.
 **Query:**
 
 ```sql
 DELETE FROM PAYMENTS
-WHERE booking_id IN (SELECT booking_id FROM BOOKINGS WHERE status = 'Cancelled');
+WHERE booking_id IN (
+    SELECT b.booking_id
+    FROM BOOKINGS b
+    WHERE EXTRACT(YEAR FROM b.booking_date) = (
+        SELECT MIN(EXTRACT(YEAR FROM booking_date))
+        FROM BOOKINGS
+    )
+);
 ```
 
 **Before:**
-
+![Destinations](DBProject_328958186_642666739/Stage_2/Screens/Delete/First/A.png)
+![Destinations](DBProject_328958186_642666739/Stage_2/Screens/Delete/First/B.png)
 
 **After:**
-
+![Destinations](DBProject_328958186_642666739/Stage_2/Screens/Delete/First/C.png)
 
 ---
+
 
 ### DELETE 2
 
 **Description:**
+Deletes all bookings that do not have any associated payment.
+
+**Query:**
+
+```sql
+DELETE FROM BOOKINGS
+WHERE booking_id IN (
+    SELECT b.booking_id
+    FROM BOOKINGS b
+    WHERE NOT EXISTS (
+        SELECT 1
+        FROM PAYMENTS p
+        WHERE p.booking_id = b.booking_id
+    )
+);
+```
+
+**Before:**
+![Destinations](DBProject_328958186_642666739/Stage_2/Screens/Delete/Second/A.png)
+![Destinations](DBProject_328958186_642666739/Stage_2/Screens/Delete/Second/B.png)
+
+
+**After:**
+![Destinations](DBProject_328958186_642666739/Stage_2/Screens/Delete/Second/C.png)
+
+---
+
+### DELETE 3 
+
+**Description:**  
+Deletes all vacation packages that are not linked to any bookings.
 
 **Query:**
 
 ```sql
 DELETE FROM VACATIONPACKAGES
-WHERE package_id NOT IN (SELECT DISTINCT package_id FROM BOOKINGS);
-```
-
-**Before:**
-(צילום)
-
-**After:**
-(צילום)
-
-### DELETE 3
-
-**Description:**
-
-**Query:**
-
-```sql
-DELETE FROM PAYMENTS
-WHERE payment_status <> 'Completed'
-AND booking_id IN (
-    SELECT booking_id
-    FROM BOOKINGS
-    WHERE booking_date < CURRENT_DATE - INTERVAL '1 year'
+WHERE package_id IN (
+    SELECT vp.package_id
+    FROM VACATIONPACKAGES vp
+    WHERE NOT EXISTS (
+        SELECT 1
+        FROM BOOKINGS b
+        WHERE b.package_id = vp.package_id
+    )
 );
 ```
 
 **Before:**
-(צילום)
+![Destinations](DBProject_328958186_642666739/Stage_2/Screens/Delete/Third/A.png)
+![Destinations](DBProject_328958186_642666739/Stage_2/Screens/Delete/Third/B.png)
 
 **After:**
-(צילום)
+![Destinations](DBProject_328958186_642666739/Stage_2/Screens/Delete/Third/C.png)
+
 ---
 
 ## Constraints
@@ -573,7 +605,8 @@ CHECK (return_date >= departure_date);
 UPDATE Flights
 SET return_date = departure_date - INTERVAL '1 day';
 ```
-![Destinations](DBProject_328958186_642666739/Stage_2/Screens/Constraint/Third/A.png)
+!
+[Destinations](DBProject_328958186_642666739/Stage_2/Screens/Constraint/Third/A.png)
 ![Destinations](DBProject_328958186_642666739/Stage_2/Screens/Constraint/Third/B.png)
 ---
 

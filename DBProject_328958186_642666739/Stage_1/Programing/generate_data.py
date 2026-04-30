@@ -31,7 +31,7 @@ with open('big_data_final.sql', 'w', encoding='utf-8') as f:
     payment_methods = ['Credit Card', 'Cash', 'PayPal', 'Bank Transfer']
     payment_statuses = ['Paid', 'Pending', 'Failed', 'Refunded']
 
-    for i in range(5001, 5501):
+    for i in range(5001, 5150):
         amount = round(random.uniform(100, 10000), 2)
         month = random.randint(1, 12)
         day = random.randint(1, 28)
