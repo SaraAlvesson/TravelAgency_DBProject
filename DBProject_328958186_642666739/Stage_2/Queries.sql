@@ -23,7 +23,7 @@ WHERE customer_id IN (
     SELECT customer_id FROM BOOKINGS WHERE package_id IN (
         SELECT package_id FROM VACATIONPACKAGES WHERE flight_id IN (
             SELECT flight_id FROM FLIGHTS WHERE destination_id IN (
-                SELECT destination_id FROM DESTINATIONS WHERE city = 'Paris'
+                SELECT destination_id FROM DESTINATIONS WHERE city = 'Sosnovka'
             )
         )
     )

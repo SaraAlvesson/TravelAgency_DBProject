@@ -737,4 +737,259 @@ We also demonstrated transaction control using ROLLBACK and COMMIT.
 
 This stage improved both the functionality and reliability of the database system.
 
+---
 
+# Stage 3 – Integration and Views
+
+## Reverse Engineering
+
+### Reverse Engineering Algorithm
+
+1. Identify all tables in the database.
+2. Identify primary keys.
+3. Convert columns into attributes.
+4. Identify foreign keys.
+5. Create relationships between entities.
+6. Build the ERD from the schema.
+
+---
+
+## New Department DSD
+![New Department DSD](DBProject_328958186_642666739/Stage_3/Screens/New_Department_DSD.png)
+
+---
+
+## New Department ERD
+![New Department ERD](DBProject_328958186_642666739/Stage_3/Screens/New_Department_ERD.png)
+
+---
+
+# Integration Decisions
+
+## Decision 1
+We kept the original HOTELS table as the main hotel entity to avoid duplicated hotel information.
+
+## Decision 2
+We connected the new Rooms table to the existing HOTELS table using foreign keys.
+
+## Decision 3
+We created a many-to-many relationship between hotels and services using the Service_Hotel table.
+
+---
+
+# Combined ERD
+![Combined ERD](DBProject_328958186_642666739/Stage_3/Screens/Combined_ERD.png)
+
+---
+
+# Combined DSD
+![Combined DSD](DBProject_328958186_642666739/Stage_3/Screens/Combined_DSD.png)
+
+---
+
+# Integrate.sql
+
+## Description
+The file contains SQL commands for:
+- Creating new tables
+- Adding foreign keys
+- Integrating the databases
+
+---
+
+## Integrate.sql Execution
+![Integrate Execution](DBProject_328958186_642666739/Stage_3/Screens/Integrate_Execution.png)
+
+---
+
+## Data Validation
+![Data Validation](DBProject_328958186_642666739/Stage_3/Screens/Data_Validation.png)
+
+---
+
+# Views and Queries
+
+# View 1 – Travel Agency View
+
+## Description
+This view shows customers, bookings, hotels and destinations.
+
+```sql
+CREATE OR REPLACE VIEW Travel_Agency_View AS
+SELECT
+    c.customer_id,
+    c.first_name,
+    c.last_name,
+    b.booking_id,
+    vp.package_name,
+    h.hotel_name,
+    d.city
+FROM CUSTOMERS c
+JOIN BOOKINGS b ON c.customer_id = b.customer_id
+JOIN VACATIONPACKAGES vp ON b.package_id = vp.package_id
+JOIN HOTELS h ON vp.hotel_id = h.hotel_id
+JOIN DESTINATIONS d ON h.destination_id = d.destination_id;
+```
+
+## Select *
+```sql
+SELECT *
+FROM Travel_Agency_View
+LIMIT 10;
+```
+
+![View1 Select](DBProject_328958186_642666739/Stage_3/Screens/View1_Select.png)
+
+---
+
+## Query 1
+
+### Description
+Shows customers traveling to Yangzhong.
+
+```sql
+SELECT first_name, last_name, city
+FROM Travel_Agency_View
+WHERE city = 'Yangzhong';
+```
+
+![View1 Query1](DBProject_328958186_642666739/Stage_3/Screens/View1_Query1.png)
+
+---
+
+## Query 2
+
+### Description
+Counts bookings per hotel.
+
+```sql
+SELECT hotel_name, COUNT(booking_id) AS total_bookings
+FROM Travel_Agency_View
+GROUP BY hotel_name;
+```
+
+![View1 Query2](DBProject_328958186_642666739/Stage_3/Screens/View1_Query2.png)
+
+---
+
+# View 2 – Hotel Department View
+
+## Description
+This view shows hotel rooms information.
+
+```sql
+CREATE OR REPLACE VIEW Hotel_Department_View AS
+SELECT
+    h.hotel_name,
+    r.room_id,
+    r.room_type,
+    r.price_per_night,
+    r.availability_status
+FROM HOTELS h
+JOIN Rooms r ON h.hotel_id = r.hotel_id;
+```
+
+## Select *
+```sql
+SELECT *
+FROM Hotel_Department_View
+LIMIT 10;
+```
+
+![View2 Select](DBProject_328958186_642666739/Stage_3/Screens/View2_Select.png)
+
+---
+
+## Query 1
+
+### Description
+Shows available rooms.
+
+```sql
+SELECT hotel_name, room_type
+FROM Hotel_Department_View
+WHERE availability_status = 'Available';
+```
+
+![View2 Query1](DBProject_328958186_642666739/Stage_3/Screens/View2_Query1.png)
+
+---
+
+## Query 2
+
+### Description
+Shows average room price per hotel.
+
+```sql
+SELECT hotel_name, AVG(price_per_night) AS avg_price
+FROM Hotel_Department_View
+GROUP BY hotel_name;
+```
+
+![View2 Query2](DBProject_328958186_642666739/Stage_3/Screens/View2_Query2.png)
+
+---
+
+# View 3 – Hotel Services View
+
+## Description
+This view shows hotel services.
+
+```sql
+CREATE OR REPLACE VIEW Hotel_Services_View AS
+SELECT
+    h.hotel_name,
+    s.service_name,
+    s.service_description
+FROM HOTELS h
+JOIN Service_Hotel sh ON h.hotel_id = sh.hotel_id
+JOIN Services s ON sh.service_id = s.service_id;
+```
+
+## Select *
+```sql
+SELECT *
+FROM Hotel_Services_View
+LIMIT 10;
+```
+
+![View3 Select](DBProject_328958186_642666739/Stage_3/Screens/View3_Select.png)
+
+---
+
+## Query 1
+
+### Description
+Shows hotels with Spa Package 371 service.
+
+```sql
+SELECT hotel_name, service_name
+FROM Hotel_Services_View
+WHERE service_name = 'Spa Package 371';
+```
+
+![View3 Query1](DBProject_328958186_642666739/Stage_3/Screens/View3_Query1.png)
+
+---
+
+## Query 2
+
+### Description
+Counts services per hotel.
+
+```sql
+SELECT hotel_name, COUNT(service_name) AS total_services
+FROM Hotel_Services_View
+GROUP BY hotel_name;
+```
+
+![View3 Query2](DBProject_328958186_642666739/Stage_3/Screens/View3_Query2.png)
+
+---
+
+# Backup
+
+Backup file:
+`backup3.backup`
+
+![Backup](DBProject_328958186_642666739/Stage_3/backup3/backup3.backup)
