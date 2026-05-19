@@ -738,21 +738,65 @@ We also demonstrated transaction control using ROLLBACK and COMMIT.
 This stage improved both the functionality and reliability of the database system.
 
 ---
-
 # Stage 3 – Integration and Views
 
 ## Reverse Engineering
 
 ### Reverse Engineering Algorithm
 
-1. Identify all tables in the database.
-2. Identify primary keys.
-3. Convert columns into attributes.
-4. Identify foreign keys.
-5. Create relationships between entities.
-6. Build the ERD from the schema.
+---
+
+## שלב 1 – זיהוי ישויות
+
+לעבור על כל פקודות `CREATE TABLE` במסד הנתונים.
+
+עבור כל טבלה:
+
+- אם לטבלה יש `PK` שמורכב משדות רגילים בלבד (שאינם FK) → זו ישות רגילה.
+- אם לטבלה יש `PK` שמכיל גם מפתח זר (`FK`) → זו ישות חלשה.
+- אם כל ה־`PK` מורכב ממפתחות זרים בלבד → זו טבלת קשר / ישות קישור.
 
 ---
+
+## שלב 2 – זיהוי קשרים וריבוי
+
+לעבור שוב על כל פקודות `CREATE TABLE`.
+
+עבור כל עמודה שמוגדרת כ־`FK`:
+
+### מקרה א – המפתח הזר אינו חלק מהמפתח הראשי (PK)
+
+- אם על עמודת ה־FK יש גם אילוץ `UNIQUE`
+  → מדובר בקשר `1:1`.
+
+- אם אין `UNIQUE`
+  → מדובר בקשר `1:N`.
+
+---
+
+### מקרה ב – המפתח הזר הוא חלק מהמפתח הראשי
+
+- הטבלה עלולה לייצג קשר `N:M`.
+
+- נבדוק האם כל המפתחות הזרים בטבלה יחד מרכיבים את ה־PK.
+
+אם כן:
+- זו טבלת קישור המייצגת קשר `N:M`.
+
+---
+
+## שלב 3 – מיפוי תכונות
+
+עבור כל עמודה בטבלה שאינה מפתח זר (`FK`):
+
+- אם העמודה היא גם `PK`
+  → נסמן אותה כתכונת מפתח.
+
+- אם העמודה היא `UNIQUE` אבל לא `PK`
+  → נסמן אותה כמפתח משני / מועמד.
+
+- אחרת
+  → זו תכונה רגילה של הישות.
 
 ## New Department DSD
 ![New Department DSD](DBProject_328958186_642666739/Stage_3/Screens/New_Department_DSD.png)
