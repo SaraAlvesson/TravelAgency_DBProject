@@ -1,0 +1,26 @@
+[33mf03877c[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32mmain[m[33m, [m[1;31morigin/main[m[33m, [m[1;31morigin/HEAD[m[33m)[m HEAD@{0}: reset: moving to origin/main
+[33mcef0a75[m HEAD@{1}: commit: Integrate new department data and update database schema for enhanced functionality
+[33mf03877c[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32mmain[m[33m, [m[1;31morigin/main[m[33m, [m[1;31morigin/HEAD[m[33m)[m HEAD@{2}: commit: Add SQL scripts for database integration and views
+[33madcd9f9[m HEAD@{3}: commit: Add SQL scripts for database integration and views
+[33mb043192[m HEAD@{4}: reset: moving to origin/main
+[33mb043192[m HEAD@{5}: reset: moving to origin/main
+[33m6c609d5[m HEAD@{6}: commit: my changes
+[33m67a50b9[m HEAD@{7}: commit: still in middle stage 2
+[33mfc91c80[m HEAD@{8}: commit: still in middle stage 2
+[33mb6d0630[m HEAD@{9}: merge origin/main: Merge made by the 'ort' strategy.
+[33m19bde80[m HEAD@{10}: commit: still in middle stage 2
+[33m84ff0c8[m HEAD@{11}: commit: still in middle stage 2
+[33m8ed4cb3[m HEAD@{12}: commit: still in middle stage 2
+[33ma4c2434[m HEAD@{13}: pull --no-stat -v --progress origin main: Fast-forward
+[33mcb84e10[m HEAD@{14}: commit: Middle stage 2
+[33md556ed2[m HEAD@{15}: merge origin/main: Merge made by the 'ort' strategy.
+[33m21dad58[m HEAD@{16}: commit: Middle stage 2
+[33m0a98af1[m[33m ([m[1;33mtag: [m[1;33mSTAGE_1[m[33m)[m HEAD@{17}: commit: finish stage 1
+[33m510534b[m HEAD@{18}: pull --no-stat -v --progress origin main: Fast-forward
+[33md1195b2[m HEAD@{19}: pull --no-stat -v --progress origin main: Fast-forward
+[33m1d78ade[m HEAD@{20}: commit: almost finish stage 1
+[33m7a2b164[m HEAD@{21}: pull --no-stat -v --progress origin main: Fast-forward
+[33m6682f54[m HEAD@{22}: commit: almost finish stage 1
+[33ma2df7ac[m HEAD@{23}: commit: almost finish stage1
+[33mcc4360b[m HEAD@{24}: commit: build environment
+[33m158a594[m HEAD@{25}: clone: from https://github.com/SaraAlvesson/TravelAgency_DBProject.git
