@@ -81,3 +81,4 @@ WHERE booking_id = (SELECT MIN(booking_id) FROM BOOKINGS)
 
 -- בדוק התוצאה
 SELECT booking_id, status, entry_date, end_date FROM BOOKINGS LIMIT 1;
+$$;
