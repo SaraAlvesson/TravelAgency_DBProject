@@ -1,26 +1,35 @@
 # Travel Agency Database Project
 
+# Table of Contents
+
 - [Project Overview](#project-overview)
+
 - [Stage 1 – System Design](#stage-1)
-- [Stage 2 – Queries, Constraints, Indexes](#stage-2--queries-and-constraints)
-- [Stage 3 – Integration, Views, and ERD/DSD](#stage-3--integration-and-views)
+  - [System Screens](#system-screens)
+  - [Database Design (ERD + DSD)](#database-design)
+  - [Backup](#backup)
+
+- [Stage 2 – Queries and Constraints](#stage-2--queries-and-constraints)
+  - [SELECT Queries](#select-queries)
+  - [UPDATE & DELETE Queries](#update-queries)
+  - [Constraints](#constraints)
+  - [Indexes](#indexes)
+  - [Transactions (COMMIT & ROLLBACK)](#rollback-and-commit)
+
+- [Stage 3 – Integration and Views](#stage-3--integration-and-views)
+  - [Reverse Engineering](#reverse-engineering)
+  - [Integration Decisions](#integration-decisions)
+  - [Views and Queries](#views-and-queries)
+  - [Backup](#backup)
+
 - [Stage 4 – PL/pgSQL Programming](#stage-4--plpgsql-programming)
   - [Functions](#functions)
-    - [Calculate_Agent_Revenue](#function-1--calculate_agent_revenue)
-    - [Check_Available_Rooms_For_Date](#function-2--check_available_rooms_for_date)
   - [Procedures](#procedures)
-    - [Update_Booking_Status](#procedure-1--update_booking_status)
-    - [Create_New_Vacation_Package](#procedure-2--create_new_vacation_package)
   - [Triggers](#triggers)
-    - [Booking Update Trigger](#trigger-1--booking-update-trigger)
-    - [Room Availability Trigger](#trigger-2--room-availability-trigger)
   - [Main Programs](#main-programs)
-    - [Agent Management System](#main-program-1--agent-management-system)
-    - [Hotel Reservation Wizard](#main-program-2--hotel-reservation-wizard)
   - [AlterTable.sql](#altertablesql)
-- [Summary](#summary)
-
-- 
+ 
+  - 
 ##  Stage 1
 
 ##  Students
