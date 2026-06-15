@@ -18,7 +18,8 @@ ADD COLUMN IF NOT EXISTS notes TEXT;
 -- =====================================================
 -- ROOMS - עדכון הערות לעמודה booking_id
 -- =====================================================
-
+ALTER TABLE ROOMS
+ADD COLUMN IF NOT EXISTS booking_id INT;
 -- וודא שה-booking_id יכול להיות NULL (בחדרים שאינם מוזמים)
 ALTER TABLE ROOMS
 ALTER COLUMN booking_id DROP NOT NULL;

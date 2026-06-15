@@ -548,7 +548,7 @@ UNION ALL SELECT 'reserved_in', COUNT(*) FROM reserved_in;
 -- =====================================================
 -- SECTION 8 - CLEANUP TEMPORARY TABLES
 -- =====================================================
-
+9
 DROP TABLE IF EXISTS stg_customers CASCADE;
 DROP TABLE IF EXISTS stg_destinations CASCADE;
 DROP TABLE IF EXISTS stg_hotels CASCADE;

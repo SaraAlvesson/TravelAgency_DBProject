@@ -1,0 +1,6 @@
+{
+  "name": "VoyageFlow Travel Management System",
+  "description": "Comprehensive Travel Agency Management Portal for managing customers, agents, destinations, hotels, flights, packages, bookings, payments, and relations.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
