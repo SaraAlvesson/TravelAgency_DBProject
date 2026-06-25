@@ -2137,178 +2137,523 @@ Advanced PL/pgSQL programming was implemented using functions, procedures, trigg
 
 ---
 
-# Stage 5 – Connecting the Website to the Database
-
-## Project Overview – Stage 5
-In this stage the database is connected to a real web application:
-a **PostgreSQL** database, a **Node.js / Express** backend (REST API), and a **React (Vite)** frontend.
-The goal is that every screen in the website reads and writes data directly from the database — no mock data.
-
-The full code for this stage is under:
-`DBProject_328958186_642666739/Stage_5/backend` and `DBProject_328958186_642666739/Stage_5/frontend`
+# Stage 5 – Database GUI Application
 
 ---
 
-## Architecture
+# Table of Contents
 
-```
-PostgreSQL  <--pg Pool-->  Express backend (port 5000)  <--fetch()-->  React frontend (port 3000)
-   (Docker)                     server.js                                  Vite dev server
-```
-
-- **Database:** PostgreSQL, run locally via `docker-compose.yml` (root of the repo), with `pgAdmin` for visual management.
-- **Backend:** `Stage_5/backend/server.js` — Express server. It opens a `pg.Pool` connection using environment variables, and exposes REST routes (`/api/customers`, `/api/hotels`, `/api/bookings`, etc.) plus three read-only views (`/api/views/travel-agency`, `/api/views/hotel-department`, `/api/views/hotel-services`) and a reports endpoint (`/api/reports/run`).
-- **Frontend:** `Stage_5/frontend/src/components/*.tsx` — every view (Customers, Hotels, Flights, Bookings, Payments, Rooms, Services...) calls the backend with `fetch('http://localhost:5000/api/...')` to read and write real data.
+1. Project Overview
+2. Technologies Used
+3. System Architecture
+4. Project Structure
+5. Database Setup
+6. Backend Setup
+7. Frontend Setup
+8. Environment Variables
+9. Running the Project
+10. Application Features
+11. Reports & Actions
+12. Screenshots
+13. Issues Found and Fixed
+14. Summary
 
 ---
 
-## Database Setup (Docker)
+# Project Overview
 
-The database runs in Docker using `docker-compose.yml` at the project root. It starts two containers:
-1. `db` – the PostgreSQL database itself (port `5432`), and runs every `.sql` file placed in `init-db/` automatically the first time the container is created.
-2. `pgadmin` – a web UI for managing the database (port `8080`).
+This project implements the graphical interface required for **Stage 5** of the Travel Agency Database project.
 
-Create a `.env` file in the **same folder as `docker-compose.yml`** with:
+The application connects a **React (Vite)** frontend to a **Node.js / Express** REST API, which communicates with a **PostgreSQL** database.
 
-```env
-POSTGRES_USER=postgres
-POSTGRES_PASSWORD=your_password_here
-DB_NAME_SECRET=travel_agency
+Unlike previous stages that focused mainly on the database itself, this stage provides a complete graphical application that allows users to work directly with the database through a friendly interface.
 
-PGADMIN_DEFAULT_EMAIL=your_email@example.com
-PGADMIN_DEFAULT_PASSWORD=your_pgadmin_password
+All information displayed in the application is retrieved from the real PostgreSQL database and every operation immediately updates the database.
+
+The graphical interface supports all required database operations while hiding internal database details such as IDs and displaying meaningful information instead.
+
+The application provides a friendly graphical interface that enables users to manage the database without writing SQL commands.
+
+---
+
+# Technologies Used
+
+The project was implemented using the following technologies:
+
+- PostgreSQL
+- Docker
+- Docker Compose
+- pgAdmin
+- Node.js
+- Express.js
+- React
+- Vite
+- TypeScript
+
+---
+
+# System Architecture
+
+```
+React (Vite)
+        │
+        │ HTTP Requests (fetch)
+        ▼
+Express REST API
+        │
+        │ SQL Queries
+        ▼
+PostgreSQL Database
 ```
 
-Then start the database:
+The frontend communicates only with the backend.
+
+The backend is responsible for:
+
+- Reading data
+- Inserting new records
+- Updating existing records
+- Deleting records
+- Executing Reports & Actions
+
+The backend communicates with PostgreSQL using the **pg** package.
+
+---
+
+# Project Structure
+
+```
+DBProject_328958186_642666739
+
+│
+
+├── Stage_5
+
+│   ├── backend
+
+│   ├── frontend
+
+│   ├── screenshots
+
+│   └── README.md
+
+│
+
+├── docker-compose.yml
+
+└── init-db
+```
+
+---
+
+# Database Setup
+
+The application uses PostgreSQL running inside Docker.
+
+Two Docker containers are used:
+
+• PostgreSQL Database
+
+• pgAdmin
+
+The database is created automatically using the SQL initialization files.
+
+---
+
+# Backend Setup
+
+Navigate to:
+
+```
+
+Stage_5/backend
+
+```
+
+Install dependencies:
+
+```bash
+npm install
+```
+
+Run the backend:
+
+```bash
+npm run dev
+```
+
+The backend starts on:
+
+```
+http://localhost:5000
+```
+
+The backend exposes REST APIs for every table in the project together with the Reports & Actions module.
+
+---
+
+# Frontend Setup
+
+Navigate to:
+
+```
+
+Stage_5/frontend
+
+```
+
+Install dependencies:
+
+```bash
+npm install
+```
+
+Run the frontend:
+
+```bash
+npm run dev
+```
+
+The application opens at:
+
+```
+http://localhost:3000
+```
+
+The frontend communicates directly with the backend using HTTP requests.
+
+---
+
+# Environment Variables
+
+Before running the backend, create a local `.env` file inside `Stage_5/backend` according to the local PostgreSQL settings.
+
+Example structure:
+
+DB_HOST=localhost
+DB_PORT=5432
+DB_NAME=travel_agency
+DB_USER=postgres
+DB_PASSWORD=your_password
+SERVER_PORT=5000
+
+---
+
+# Running the Project
+
+Run the system in the following order:
+
+## Step 1
+
+Start Docker:
 
 ```bash
 docker-compose up -d
 ```
 
-> The `init-db/` folder only contains the Stage 1 schema (the original 8 tables). Since the schema grew through Stages 3 and 4 (`Rooms`, `Services`, `Service_Hotel`, `Reserved_In`, extra columns, and the three Views), if you are creating the database from scratch run, in order, against the running container:
-> `init-db/createTables.sql` → the table/column changes from `Stage_3/Integrate.sql` → `Stage_4/AlterTable.sql` → `Stage_3/Views.sql` → your data (`insertTables.sql` / `big_data_final.sql`).
-> If you already have a populated database (for example one you built earlier through pgAdmin while working on Stages 1–4), you can skip this and just point the backend at it — see **Environment Variables** below.
-
 ---
 
-## Backend Setup
+## Step 2
 
-The backend lives in `Stage_5/backend/`. It depends on `express`, `cors`, `dotenv`, and `pg` (already listed in `backend/package.json`).
+Run the backend:
 
 ```bash
-cd DBProject_328958186_642666739/Stage_5/backend
-npm install
 npm run dev
 ```
 
-`npm run dev` uses `nodemon` to auto-restart the server on changes; `npm start` runs it once without watching files. On success you will see:
-
-```
-Backend server is running on http://localhost:5000
-```
-
 ---
 
-## Frontend Setup
+## Step 3
 
-The frontend lives in `Stage_5/frontend/` and is a Vite + React + TypeScript app.
+Run the frontend:
 
 ```bash
-cd DBProject_328958186_642666739/Stage_5/frontend
-npm install
 npm run dev
 ```
 
-This starts the site at `http://localhost:3000`. Every component already calls the backend at `http://localhost:5000/api/...`, so as soon as the backend (and the database behind it) is running, the site shows live data instead of placeholders.
-
 ---
 
-## Environment Variables
+## Step 4
 
-The backend reads its database connection from a `.env` file that must be created inside `Stage_5/backend/` (it is not committed to git, see `backend/.gitignore`):
-
-```env
-DB_HOST=localhost
-DB_PORT=5432
-DB_NAME=travel_agency
-DB_USER=postgres
-DB_PASSWORD=your_password_here
-SERVER_PORT=5000
-```
-
-- `DB_NAME`, `DB_USER`, and `DB_PASSWORD` must match exactly what you set in the root `.env` used by `docker-compose.yml` (`DB_NAME_SECRET`, `POSTGRES_USER`, `POSTGRES_PASSWORD`).
-- `DB_HOST=localhost` is correct because the backend runs on the host machine (not inside Docker) and reaches Postgres through the exposed port `5432`.
-
----
-
-## Running the Full System
-
-Start, in order, in three separate terminals:
-
-1. **Database:** `docker-compose up -d` (from the project root).
-2. **Backend:** `npm run dev` (from `Stage_5/backend`).
-3. **Frontend:** `npm run dev` (from `Stage_5/frontend`).
-
-Then open `http://localhost:3000` in the browser.
-
----
-
-## API Endpoints Overview
-
-The backend exposes full CRUD (`GET`/`POST`/`PUT`/`DELETE`) for every table:
-
-| Resource | Base route |
-|---|---|
-| Customers | `/api/customers` |
-| Agents | `/api/agents` |
-| Destinations | `/api/destinations` |
-| Hotels | `/api/hotels` |
-| Flights | `/api/flights` |
-| Vacation Packages | `/api/vacationpackages` |
-| Bookings | `/api/bookings` |
-| Payments | `/api/payments` |
-| Rooms | `/api/rooms` |
-| Services | `/api/services` |
-| Hotel ↔ Services link | `/api/hotel-services` |
-| Reserved Rooms | `/api/reserved-rooms` |
-
-Read-only Views: `/api/views/travel-agency`, `/api/views/hotel-department`, `/api/views/hotel-services`.
-Reports: `GET /api/reports/actions` (lists available reports), `POST /api/reports/run` (runs one by `actionId`).
-
----
-
-## Testing the Connection
-
-The backend includes a dedicated health-check route that confirms the database link is alive:
+Open:
 
 ```
-GET http://localhost:5000/api/test-db
+http://localhost:3000
 ```
 
-A working connection returns:
+The application is now connected to the PostgreSQL database and all screens display live data.
 
-```json
-{
-  "success": true,
-  "message": "Connected to PostgreSQL",
-  "time": "..."
-}
-```
+---
+# Application Features
 
-If it instead returns `"success": false`, the `error`/`code` fields point directly at the problem (wrong password, wrong database name, Postgres container not running, etc.).
+The graphical interface was designed to provide a complete and user-friendly experience for managing the Travel Agency database.
+
+The application includes the following features:
+
+- Full CRUD operations for every database table.
+- Search records by keywords.
+- Filtering and sorting records.
+- Pagination for large datasets.
+- Foreign keys displayed as meaningful names instead of IDs.
+- Real-time synchronization with PostgreSQL.
+- Dashboard with live information.
+- Reports & Actions screen.
+- Execution of Stage 2 SQL Queries.
+- Execution of Stage 4 Functions.
+- Execution of Stage 4 Procedures.
+- Execution of Stage 4 Main Programs.
+
+The application allows users to work with the database without any SQL knowledge through a modern graphical interface.
 
 ---
 
-## Issues Found and Fixed
+# Reports & Actions
 
-While connecting the site to the database, the following problems were found and corrected:
+The Reports & Actions screen provides direct access to the advanced database functionality developed in previous stages.
 
-- **`docker-compose.yml` had invalid YAML** — one line under the `db` service environment block had the wrong indentation, and the `pgadmin` service had the actual secret values written inside `${...}` instead of variable names. Both were fixed so the file loads the credentials from `.env` correctly.
-- **No `.env` files existed** for either Docker or the backend — these were added (see **Environment Variables** above) so the backend can actually authenticate against Postgres.
-- **`init-db/createTables.sql` only contained the Stage 1 schema** — it does not include the tables and columns added in Stages 3–4. This is documented above under **Database Setup** so a fresh database is built with the full, current schema instead of an outdated one.
+The screen includes:
+
+- Two SQL Queries from Stage 2
+- Two Database Functions from Stage 4
+- Two Database Procedures from Stage 4
+- Two Main Programs from Stage 4
+
+Each action can be executed directly from the graphical interface without writing SQL commands.
+
+The execution result is displayed in a friendly table together with a short description of the selected action.
 
 ---
 
-# Summary – Stage 5
+# Screenshots
 
-The website was connected end-to-end to the PostgreSQL database: a Dockerized Postgres instance feeds an Express REST API, and every screen of the React frontend reads and writes through that API instead of mock data. Configuration is fully externalized through `.env` files, and a `/api/test-db` health check was added to verify the connection independently of the UI.
+The following screenshots demonstrate the final graphical interface of the system.
+
+---
+
+## Home Dashboard
+
+The main dashboard of the application.
+
+![](Stage_5/screenshots/01_home_dashboard.png)
+
+---
+
+## Customers
+
+Customers management screen.
+
+- Search customers
+- Add customer
+- Update customer
+- Delete customer
+
+![](Stage_5/screenshots/02_customers.png)
+
+---
+
+## Agents
+
+Agents management screen.
+
+- View all agents
+- Search agents
+- CRUD operations
+
+![](Stage_5/screenshots/03_agents.png)
+
+---
+
+## Destinations
+
+Destinations management screen.
+
+The screen allows creating, updating and deleting travel destinations.
+
+![](Stage_5/screenshots/04_destinations.png)
+
+---
+
+## Hotels
+
+Hotels management screen.
+
+The interface displays hotel information together with the destination name instead of database IDs.
+
+![](Stage_5/screenshots/05_hotels.png)
+
+---
+
+## Flights
+
+Flights management screen.
+
+Users can manage flights, destinations and prices through the graphical interface.
+
+![](Stage_5/screenshots/06_flights.png)
+
+---
+
+## Vacation Packages
+
+Vacation packages management screen.
+
+Packages display their related destination, hotel and flight information.
+
+![](Stage_5/screenshots/07_vacation_packages.png)
+
+---
+
+## Bookings
+
+Bookings management screen.
+
+The interface displays customer names, package names, payment references and booking status while hiding internal database IDs.
+
+![](Stage_5/screenshots/08_bookings.png)
+
+---
+
+## Payments
+
+Payments management screen.
+
+Users can manage payment information and payment status directly from the application.
+
+![](Stage_5/screenshots/09_payments.png)
+
+---
+
+## Rooms
+
+Rooms management screen.
+
+The screen allows users to manage hotel rooms, room types, capacities, availability status and prices.
+
+![](Stage_5/screenshots/10_rooms.png)
+
+---
+
+## Services
+
+Services management screen.
+
+Users can create, update and delete services that can later be assigned to hotels.
+
+![](Stage_5/screenshots/11_services.png)
+
+---
+
+## Hotel Services
+
+Hotel Services management screen.
+
+This screen manages the relationship between hotels and their available services.
+
+It allows users to assign or remove services from hotels through the graphical interface.
+
+![](Stage_5/screenshots/12_hotel_services.png)
+
+---
+
+## Reserved Rooms
+
+Reserved Rooms management screen.
+
+This screen manages room reservations and displays the relationship between bookings, hotels and rooms.
+
+![](Stage_5/screenshots/13_reserved_rooms.png)
+
+---
+
+## Reports & Console
+
+Reports & Actions screen.
+
+This screen executes the advanced database components developed during previous stages.
+
+The available actions include:
+
+- SQL Queries
+- Database Functions
+- Database Procedures
+- Main Programs
+
+![](Stage_5/screenshots/14_reports_console.png)
+
+---
+
+## Query Result
+
+Example of executing one of the SQL Queries developed in Stage 2.
+
+The result is displayed in a user-friendly table directly inside the application.
+
+![](Stage_5/screenshots/15_report_result_query.png)
+
+---
+
+## Function Result
+
+Example of executing one of the database Functions developed in Stage 4.
+
+The result is presented directly in the graphical interface.
+
+![](Stage_5/screenshots/16_report_result_function.png)
+
+---
+
+## Procedure Result
+
+Example of executing one of the database Procedures.
+
+The procedure updates the database and displays a friendly execution summary.
+
+![](Stage_5/screenshots/17_report_result_procedure.png)
+
+---
+
+## Main Program Result
+
+Example of executing one of the Main Programs created in Stage 4.
+
+The execution result is displayed directly in the application without requiring manual SQL execution.
+
+![](Stage_5/screenshots/18_report_result_main_program.png)
+
+---
+
+# Issues Found and Fixed
+
+During the implementation of Stage 5 several improvements and fixes were made:
+
+- Connected the React frontend to the PostgreSQL database through the Express backend.
+- Replaced all mock data with real database records.
+- Added CRUD operations for every database table.
+- Improved search, filtering and pagination across all screens.
+- Displayed meaningful values instead of foreign key IDs.
+- Added validation for required fields before inserting or updating records.
+- Improved the Dashboard with live information.
+- Implemented the Reports & Actions module.
+- Connected Stage 2 SQL Queries to the graphical interface.
+- Connected Stage 4 Functions to the graphical interface.
+- Connected Stage 4 Procedures to the graphical interface.
+- Connected Stage 4 Main Programs to the graphical interface.
+- Improved the overall user interface and usability.
+
+---
+
+# Summary
+
+Stage 5 successfully connects the graphical user interface to the PostgreSQL database through a Node.js / Express backend.
+
+The final system provides a complete web application that allows users to manage the Travel Agency database using a friendly graphical interface instead of SQL commands.
+
+The application includes full CRUD functionality for all database tables, advanced search capabilities, reports, queries, functions, procedures and main programs developed during previous stages.
+
+All operations are performed on the live PostgreSQL database, ensuring that every change is immediately reflected throughout the system.
+
+The final result fulfills all Stage 5 requirements by providing a complete, user-friendly and fully functional database application.
+
+This implementation satisfies all the requirements specified for Stage 5 of the course project.
+
+---
