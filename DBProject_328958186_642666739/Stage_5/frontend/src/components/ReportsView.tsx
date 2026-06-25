@@ -1,16 +1,21 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
-  Terminal,
-  Play,
+  BarChart3,
+  Calendar,
   Database,
-  CheckCircle
+  Hotel,
+  Play,
+  Search,
+  Sparkles,
+  Users,
+  Wrench
 } from 'lucide-react';
 import {
   Customer,
   Agent,
   VacationPackage,
   Booking,
-  Hotel,
+  Hotel as HotelType,
   Room,
   Service,
   HotelService,
@@ -23,7 +28,7 @@ interface ReportsViewProps {
   agents: Agent[];
   packages: VacationPackage[];
   bookings: Booking[];
-  hotels: Hotel[];
+  hotels: HotelType[];
   rooms: Room[];
   services: Service[];
   hotelServices: HotelService[];
@@ -31,48 +36,87 @@ interface ReportsViewProps {
   destinations: Destination[];
 }
 
+type ActionType = 'Query' | 'Function' | 'Procedure' | 'Main Program';
+
 type ReportAction = {
   id: string;
   title: string;
-  category: 'Stage 2 Query' | 'Stage 4 Function' | 'Stage 4 Procedure';
+  type: ActionType;
   description: string;
-  sqlPreview: string;
 };
 
 const reportActions: ReportAction[] = [
   {
-    id: 'bookings-roster',
-    title: 'Bookings With Customer And Package',
-    category: 'Stage 2 Query',
-    description: 'Shows bookings joined with customer, package and agent details.',
-    sqlPreview:
-      'SELECT b.booking_id, c.first_name, c.last_name, vp.package_name, a.first_name AS agent_first_name\nFROM bookings b\nJOIN customers c ON b.customer_id = c.customer_id\nJOIN vacationpackages vp ON b.package_id = vp.package_id\nLEFT JOIN agents a ON b.agent_id = a.agent_id;'
+    id: 'query-hotels-above-destination-average',
+    title: 'Hotels Above Average In Same Destination',
+    type: 'Query',
+    description:
+      'Lists hotels whose price is above the average price for hotels in the same destination. The result shows the hotel, city, country, price, and destination average.'
   },
   {
-    id: 'hotels-above-average',
-    title: 'Hotels Above Average Price',
-    category: 'Stage 2 Query',
-    description: 'Shows hotels whose price is above the average hotel price.',
-    sqlPreview:
-      'SELECT h.hotel_name, h.price_per_night, h.rating\nFROM hotels h\nWHERE h.price_per_night > (SELECT AVG(price_per_night) FROM hotels);'
+    id: 'query-monthly-revenue',
+    title: 'Monthly Revenue Summary',
+    type: 'Query',
+    description:
+      'Shows monthly payment totals by year and month.'
   },
   {
-    id: 'agent-commissions',
+    id: 'function-calculate-agent-revenue',
     title: 'Calculate Agent Revenue',
-    category: 'Stage 4 Function',
-    description: 'Calculates revenue and commission per agent.',
-    sqlPreview:
-      'SELECT agent_id, agent_name, total_paid_amount, commission_amount\nFROM calculate_agent_revenue();'
+    type: 'Function',
+    description:
+      'Calculates each agent’s revenue from related bookings and payments.'
   },
   {
-    id: 'update-booking-status',
+    id: 'function-check-available-rooms',
+    title: 'Check Available Rooms For Date',
+    type: 'Function',
+    description:
+      'Choose a hotel and travel dates, then show the rooms that are available for that exact range.'
+  },
+  {
+    id: 'procedure-update-booking-status',
     title: 'Update Booking Status',
-    category: 'Stage 4 Procedure',
-    description: 'Updates booking statuses according to payment data.',
-    sqlPreview:
-      'CALL update_booking_status();'
+    type: 'Procedure',
+    description:
+      'Recalculates booking statuses from payment data and shows the current totals by status.'
+  },
+  {
+    id: 'procedure-create-vacation-package',
+    title: 'Create New Vacation Package',
+    type: 'Procedure',
+    description:
+      'Creates a new vacation package after validation and saves it to the packages table.'
+  },
+  {
+    id: 'main-agent-performance-program',
+    title: 'Main Program: Agent Performance',
+    type: 'Main Program',
+    description:
+      'Runs a full agent workflow: updates booking statuses and shows agent performance.'
+  },
+  {
+    id: 'main-hotel-wizard-program',
+    title: 'Main Program: Hotel Wizard',
+    type: 'Main Program',
+    description:
+      'Creates a vacation package and then checks available rooms for the selected hotel and dates.'
   }
 ];
+
+const typeIcons: Record<ActionType, React.ElementType> = {
+  Query: BarChart3,
+  Function: Wrench,
+  Procedure: Database,
+  'Main Program': Sparkles
+};
+
+const typeClasses: Record<ActionType, string> = {
+  Query: 'bg-blue-50 text-blue-700 border-blue-100',
+  Function: 'bg-purple-50 text-purple-700 border-purple-100',
+  Procedure: 'bg-emerald-50 text-emerald-700 border-emerald-100',
+  'Main Program': 'bg-amber-50 text-amber-700 border-amber-100'
+};
 
 export default function ReportsView({
   customers,
@@ -86,41 +130,136 @@ export default function ReportsView({
   reservedRooms,
   destinations
 }: ReportsViewProps) {
-  const [selectedActionId, setSelectedActionId] = useState<string>('bookings-roster');
+  const [selectedType, setSelectedType] = useState<'All' | ActionType>('All');
+  const [searchQuery, setSearchQuery] = useState('');
   const [resultRows, setResultRows] = useState<Record<string, any>[] | null>(null);
+  const [resultMessage, setResultMessage] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [toastType, setToastType] = useState<'success' | 'error' | 'info'>('info');
   const [actionLoading, setActionLoading] = useState<string | null>(null);
-  const [lastRunTitle, setLastRunTitle] = useState<string>('No action executed yet');
+  const [lastRunTitle, setLastRunTitle] = useState('No action selected yet');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageInput, setPageInput] = useState('');
+  const [selectedHotelId, setSelectedHotelId] = useState('');
+  const [availableStartDate, setAvailableStartDate] = useState('2026-09-15');
+  const [availableEndDate, setAvailableEndDate] = useState('2026-09-22');
 
-  const selectedAction =
-    reportActions.find(action => action.id === selectedActionId) || reportActions[0];
+  const rowsPerPage = 50;
 
   const summaryCards = useMemo(() => {
     return [
-      { label: 'Customers Table', value: customers.length },
-      { label: 'Agents Table', value: agents.length },
-      { label: 'Destinations Table', value: destinations.length },
-      { label: 'Hotels Table', value: hotels.length },
-      { label: 'Packages Table', value: packages.length },
-      { label: 'Bookings Table', value: bookings.length },
-      { label: 'Rooms Table', value: rooms.length },
-      { label: 'Services Table', value: services.length },
-      { label: 'Hotel Services Link Table', value: hotelServices.length },
-      { label: 'Reserved Rooms Link Table', value: reservedRooms.length }
+      {
+        label: 'Queries',
+        value: reportActions.filter(action => action.type === 'Query').length,
+        helper: 'Stage 2 SELECT queries'
+      },
+      {
+        label: 'Functions',
+        value: reportActions.filter(action => action.type === 'Function').length,
+        helper: 'Stage 4 database functions'
+      },
+      {
+        label: 'Procedures',
+        value: reportActions.filter(action => action.type === 'Procedure').length,
+        helper: 'Stage 4 stored procedures'
+      },
+      {
+        label: 'Main Programs',
+        value: reportActions.filter(action => action.type === 'Main Program').length,
+        helper: 'Stage 4 program workflows'
+      }
     ];
-  }, [
-    customers,
-    agents,
-    destinations,
-    hotels,
-    packages,
-    bookings,
-    rooms,
-    services,
-    hotelServices,
-    reservedRooms
-  ]);
+  }, []);
+
+  const filteredActions = useMemo(() => {
+    const search = searchQuery.trim().toLowerCase();
+
+    return reportActions.filter(action => {
+      const matchesType = selectedType === 'All' || action.type === selectedType;
+      const searchText = [
+        action.title,
+        action.type,
+        action.description,
+
+      ]
+        .join(' ')
+        .toLowerCase();
+
+      return matchesType && searchText.includes(search);
+    });
+  }, [selectedType, searchQuery]);
+
+  const columns = useMemo(() => {
+    if (!resultRows || resultRows.length === 0) return [];
+
+    const keys = new Set<string>();
+    resultRows.forEach(row => Object.keys(row || {}).forEach(key => keys.add(key)));
+    return Array.from(keys);
+  }, [resultRows]);
+
+  const totalPages = Math.max(1, Math.ceil((resultRows?.length || 0) / rowsPerPage));
+  const safeCurrentPage = Math.min(currentPage, totalPages);
+  const firstRowIndex = (safeCurrentPage - 1) * rowsPerPage;
+  const currentRows = resultRows ? resultRows.slice(firstRowIndex, firstRowIndex + rowsPerPage) : [];
+
+  const hotelSelectOptions = useMemo(() => {
+    const extractNumericId = (hotel: any) => {
+      const rawValue = hotel.hotelId ?? hotel.hotel_id ?? hotel.id ?? '';
+      const rawText = String(rawValue);
+
+      if (/^\d+$/.test(rawText)) {
+        return rawText;
+      }
+
+      const match = rawText.match(/\d+/);
+      return match ? match[0] : '';
+    };
+
+    return hotels
+      .map((hotel: any) => ({
+        value: extractNumericId(hotel),
+        label: String(hotel.hotelName || hotel.name || hotel.hotel_name || 'Unnamed hotel')
+      }))
+      .filter(option => option.value)
+      .sort((a, b) => {
+        if (a.label.toLowerCase() === 'skyline plaza') return -1;
+        if (b.label.toLowerCase() === 'skyline plaza') return 1;
+        if (a.value === '145') return -1;
+        if (b.value === '145') return 1;
+        return a.label.localeCompare(b.label);
+      });
+  }, [hotels]);
+
+  useEffect(() => {
+    if (!selectedHotelId && hotelSelectOptions.length > 0) {
+      const safeDefault =
+        hotelSelectOptions.find(option => option.label.toLowerCase() === 'skyline plaza') ||
+        hotelSelectOptions.find(option => option.value === '145') ||
+        hotelSelectOptions[0];
+      setSelectedHotelId(safeDefault.value);
+    }
+  }, [hotelSelectOptions, selectedHotelId]);
+
+  const needsRoomDateParams = (actionId: string) => {
+    return actionId === 'function-check-available-rooms' ||
+      actionId === 'check-available-rooms' ||
+      actionId === 'main-hotel-wizard-program';
+  };
+
+  const buildActionParams = (actionId: string) => {
+    if (!needsRoomDateParams(actionId)) {
+      return {};
+    }
+
+    const selectedHotel = hotelSelectOptions.find(option => String(option.value) === String(selectedHotelId));
+
+    return {
+      hotelId: selectedHotelId || null,
+      hotelName: selectedHotel?.label || null,
+      startDate: availableStartDate,
+      endDate: availableEndDate
+    };
+  };
 
   const showToast = (message: string, type: 'success' | 'error' | 'info' = 'info') => {
     setToastMessage(message);
@@ -134,7 +273,7 @@ export default function ReportsView({
     return 'bg-gray-900';
   };
 
-  const fetchWithTimeout = async (url: string, options: RequestInit = {}, timeoutMs = 15000) => {
+  const fetchWithTimeout = async (url: string, options: RequestInit = {}, timeoutMs = 20000) => {
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), timeoutMs);
 
@@ -151,44 +290,84 @@ export default function ReportsView({
   const getResponseErrorMessage = async (response: Response) => {
     try {
       const data = await response.json();
-
-      return String(
-        data?.error ||
-        data?.message ||
-        data?.detail ||
-        `Request failed with status ${response.status}`
-      );
+      return String(data?.error || data?.message || data?.detail || `Request failed with status ${response.status}`);
     } catch {
       return `Request failed with status ${response.status}`;
     }
   };
 
   const normalizeRows = (data: any): Record<string, any>[] => {
-    if (Array.isArray(data)) {
-      return data;
-    }
-
-    if (Array.isArray(data?.rows)) {
-      return data.rows;
-    }
-
-    if (data && typeof data === 'object') {
-      return [data];
-    }
-
+    if (Array.isArray(data)) return data;
+    if (Array.isArray(data?.rows)) return data.rows;
+    if (data && typeof data === 'object') return [data];
     return [{ result: String(data ?? 'No result returned') }];
   };
 
-  const runAction = async () => {
+  const formatHeader = (key: string) => {
+    return key
+      .replace(/_/g, ' ')
+      .replace(/\b\w/g, char => char.toUpperCase());
+  };
+
+  const formatValue = (value: any) => {
+    if (value === null || value === undefined || value === '') return 'Not filled';
+    if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+    if (typeof value === 'number') return Number.isInteger(value) ? String(value) : value.toFixed(2);
+    if (typeof value === 'string' && value.includes('T')) return value.substring(0, 10);
+    return String(value);
+  };
+
+  const highlightSearch = (value: any) => {
+    const text = formatValue(value);
+    const search = searchQuery.trim();
+
+    if (!search) return text;
+
+    const lowerText = text.toLowerCase();
+    const lowerSearch = search.toLowerCase();
+    const index = lowerText.indexOf(lowerSearch);
+
+    if (index === -1) return text;
+
+    return (
+      <>
+        {text.substring(0, index)}
+        <mark className="bg-yellow-200 px-0.5 rounded">{text.substring(index, index + search.length)}</mark>
+        {text.substring(index + search.length)}
+      </>
+    );
+  };
+
+  const runAction = async (action: ReportAction) => {
     try {
-      setActionLoading(selectedAction.id);
+      if (needsRoomDateParams(action.id)) {
+        if (!availableStartDate) {
+          showToast('Start date is required.', 'error');
+          return;
+        }
+
+        if (!availableEndDate) {
+          showToast('End date is required.', 'error');
+          return;
+        }
+
+        if (availableStartDate >= availableEndDate) {
+          showToast('End date must be after start date.', 'error');
+          return;
+        }
+      }
+
+      setActionLoading(action.id);
       setResultRows(null);
-      setLastRunTitle(selectedAction.title);
+      setResultMessage(null);
+      setLastRunTitle(action.title);
+      setCurrentPage(1);
+      setPageInput('');
 
       const response = await fetchWithTimeout('http://localhost:5000/api/reports/run', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ actionId: selectedAction.id })
+        body: JSON.stringify({ actionId: action.id, params: buildActionParams(action.id) })
       });
 
       if (!response.ok) {
@@ -199,7 +378,8 @@ export default function ReportsView({
       const rows = normalizeRows(data);
 
       setResultRows(rows);
-      showToast(`${selectedAction.title} executed successfully.`, 'success');
+      setResultMessage(data?.message || null);
+      showToast(`${action.title} completed successfully.`, 'success');
     } catch (error) {
       console.error('Error running report action:', error);
 
@@ -213,42 +393,28 @@ export default function ReportsView({
     }
   };
 
-  const columns = useMemo(() => {
-    if (!resultRows || resultRows.length === 0) return [];
-
-    const keys = new Set<string>();
-
-    resultRows.forEach(row => {
-      Object.keys(row || {}).forEach(key => keys.add(key));
-    });
-
-    return Array.from(keys);
-  }, [resultRows]);
-
-  const formatValue = (value: any) => {
-    if (value === null || value === undefined || value === '') {
-      return 'Not filled';
-    }
-
-    if (typeof value === 'boolean') {
-      return value ? 'Yes' : 'No';
-    }
-
-    if (typeof value === 'number') {
-      return Number.isInteger(value) ? String(value) : value.toFixed(2);
-    }
-
-    if (typeof value === 'string' && value.includes('T')) {
-      return value.substring(0, 10);
-    }
-
-    return String(value);
+  const clearFilters = () => {
+    setSelectedType('All');
+    setSearchQuery('');
   };
 
-  const categoryClass = (category: ReportAction['category']) => {
-    if (category === 'Stage 2 Query') return 'text-amber-400';
-    if (category === 'Stage 4 Function') return 'text-purple-400';
-    return 'text-emerald-400';
+  const clearResults = () => {
+    setResultRows(null);
+    setResultMessage(null);
+    setLastRunTitle('No action selected yet');
+    setCurrentPage(1);
+    setPageInput('');
+  };
+
+  const goToPage = () => {
+    const wantedPage = Number(pageInput);
+
+    if (!wantedPage || wantedPage < 1 || wantedPage > totalPages) {
+      showToast(`Page must be between 1 and ${totalPages}.`, 'error');
+      return;
+    }
+
+    setCurrentPage(wantedPage);
   };
 
   return (
@@ -259,196 +425,286 @@ export default function ReportsView({
         </div>
       )}
 
-      <div>
-        <h1 className="text-2xl font-display font-bold text-gray-900 tracking-tight">
-          Reports & Actions
-        </h1>
-        <p className="text-gray-500 text-xs mt-1">
-          Run Stage 2 queries and Stage 4 functions or procedures directly from PostgreSQL.
-        </p>
+      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+        <div>
+          <h1 className="text-2xl font-display font-bold text-gray-900 tracking-tight">
+            Reports & Actions
+          </h1>
+          <p className="text-gray-500 text-xs mt-1">
+            Run the prepared Stage 2 queries, Stage 4 functions, procedures and main program workflows.
+          </p>
+        </div>
+
+        <div className="relative w-full md:w-96">
+          <span className="absolute inset-y-0 left-3 flex items-center text-gray-400 pointer-events-none">
+            <Search className="w-4 h-4" />
+          </span>
+          <input
+            type="search"
+            placeholder="Search by action name, type or explanation..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            autoComplete="new-password"
+            className="w-full pl-9 pr-4 py-2 border border-gray-200 bg-white rounded-xl text-xs font-medium focus:ring-2 focus:ring-blue-500 outline-none"
+          />
+        </div>
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3">
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         {summaryCards.map(card => (
-          <div key={card.label} className="bg-white rounded-xl border border-gray-100 shadow-xs p-4">
-            <div className="text-[10px] text-gray-400 uppercase font-bold tracking-wider">
+          <div key={card.label} className="p-5 bg-white border border-slate-200 rounded-xl shadow-sm">
+            <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">
               {card.label}
-            </div>
-
-            <div className="text-xl font-extrabold text-gray-900 mt-1">
+            </span>
+            <span className="text-2xl font-display font-bold text-slate-900 mt-1 block">
               {card.value}
-            </div>
+            </span>
+            <span className="text-[10px] text-slate-500 font-semibold mt-1 block">
+              {card.helper}
+            </span>
           </div>
         ))}
       </div>
 
-      <div className="bg-slate-900 rounded-2xl border border-slate-800 text-slate-100 p-5 shadow-lg space-y-4">
-        <div className="flex flex-col md:flex-row justify-between items-start md:items-center pb-2 border-b border-slate-800 gap-2.5">
-          <div className="flex items-center space-x-2 text-blue-400">
-            <Terminal className="w-4.5 h-4.5" />
-            <span className="font-mono text-xs font-semibold uppercase tracking-wider">
-              VoyageFlow PostgreSQL Actions Console
-            </span>
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div className="lg:col-span-5 space-y-4">
+          <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <span className="text-slate-800 font-bold text-xs block">Prepared Actions</span>
+              <span className="text-[10px] text-slate-400 font-semibold">Select a report or operation and run it.</span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={selectedType}
+                onChange={(e) => setSelectedType(e.target.value as 'All' | ActionType)}
+                className="px-3 py-1.5 border border-slate-200 text-slate-700 bg-white text-xs font-semibold rounded-lg outline-none cursor-pointer"
+              >
+                <option value="All">All Types</option>
+                <option value="Query">Queries</option>
+                <option value="Function">Functions</option>
+                <option value="Procedure">Procedures</option>
+                <option value="Main Program">Main Programs</option>
+              </select>
+
+              <button
+                onClick={clearFilters}
+                className="px-3 py-1.5 border border-blue-200 text-blue-700 text-xs font-semibold rounded-lg hover:bg-blue-50 cursor-pointer"
+              >
+                Clear Filters
+              </button>
+            </div>
           </div>
 
-          <div className="text-[10px] text-slate-400 font-mono">
-            Prepared actions connected to backend API
-          </div>
-        </div>
-
-        <div className="bg-slate-950 p-4 rounded-xl border border-slate-800 space-y-3">
-          <div className="flex items-center gap-2 text-xs text-slate-300 font-semibold">
-            <CheckCircle className="w-4 h-4 text-emerald-400" />
-            <span>
-              This screen includes 2 Stage 2 queries and 2 Stage 4 function/procedure actions.
-            </span>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
-            {reportActions.map(action => {
-              const isSelected = selectedActionId === action.id;
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-[700px] overflow-y-auto pr-1">
+            {filteredActions.map(action => {
+              const Icon = typeIcons[action.type];
+              const isRunning = actionLoading === action.id;
 
               return (
-                <button
-                  key={action.id}
-                  onClick={() => {
-                    setSelectedActionId(action.id);
-                    setResultRows(null);
-                    setLastRunTitle(action.title);
-                  }}
-                  className={`bg-slate-900 hover:bg-slate-800 font-mono p-3 rounded-lg select-none cursor-pointer border text-left transition duration-200 ${
-                    isSelected ? 'border-blue-500 ring-1 ring-blue-500/40' : 'border-slate-800'
-                  }`}
-                >
-                  <div className={`text-[8px] font-sans uppercase font-bold tracking-wider mb-1 ${categoryClass(action.category)}`}>
-                    {action.category}
+                <div key={action.id} className="bg-white rounded-xl border border-slate-200 shadow-sm p-3 flex flex-col gap-2">
+                  <div className="flex items-start gap-2">
+                    <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                      <Icon className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-extrabold text-slate-900 leading-snug" title={action.title}>
+                        {highlightSearch(action.title)}
+                      </div>
+                      <div className={`inline-flex mt-1 px-2 py-0.5 rounded-full border text-[9px] font-bold uppercase ${typeClasses[action.type]}`}>
+                        {action.type}
+                      </div>
+                    </div>
                   </div>
 
-                  <span className="text-[10px] font-bold block leading-snug text-slate-100">
-                    {action.title}
-                  </span>
+                  <p className="text-[11px] text-slate-600 leading-relaxed whitespace-normal break-words">
+                    {highlightSearch(action.description)}
+                  </p>
 
-                  <span className="text-[9px] text-slate-500 block mt-1 leading-snug">
-                    {action.description}
-                  </span>
-                </button>
+                  {needsRoomDateParams(action.id) && (
+                    <div className="space-y-2 bg-slate-50 border border-slate-100 rounded-lg p-2">
+                      <div>
+                        <label className="block text-[9px] font-bold uppercase text-slate-400 mb-1">
+                          Hotel
+                        </label>
+                        <select
+                          value={selectedHotelId}
+                          onChange={(e) => setSelectedHotelId(e.target.value)}
+                          className="w-full px-2 py-1.5 border border-slate-200 rounded-md text-[10px] bg-white outline-none"
+                        >
+                          <option value="">Auto-select hotel with rooms</option>
+                          {hotelSelectOptions.map(option => (
+                            <option key={option.value} value={option.value}>
+                              {option.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="block text-[9px] font-bold uppercase text-slate-400 mb-1">
+                            Start
+                          </label>
+                          <input
+                            type="date"
+                            value={availableStartDate}
+                            onChange={(e) => setAvailableStartDate(e.target.value)}
+                            className="w-full px-2 py-1.5 border border-slate-200 rounded-md text-[10px] bg-white outline-none"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[9px] font-bold uppercase text-slate-400 mb-1">
+                            End
+                          </label>
+                          <input
+                            type="date"
+                            value={availableEndDate}
+                            onChange={(e) => setAvailableEndDate(e.target.value)}
+                            className="w-full px-2 py-1.5 border border-slate-200 rounded-md text-[10px] bg-white outline-none"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  <button
+                    onClick={() => runAction(action)}
+                    disabled={actionLoading !== null}
+                    className="mt-auto w-full bg-blue-600 hover:bg-blue-700 text-white rounded-lg py-2 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <Play className="w-3.5 h-3.5 fill-white" />
+                    <span>{isRunning ? 'Running...' : 'Run'}</span>
+                  </button>
+                </div>
               );
             })}
+
+            {filteredActions.length === 0 && (
+              <div className="sm:col-span-2 bg-white rounded-xl border border-slate-200 p-8 text-center text-xs text-slate-400">
+                No matching actions found.
+              </div>
+            )}
           </div>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-          <div className="lg:col-span-8">
-            <label className="block text-[10px] text-slate-400 uppercase font-bold tracking-wider mb-1">
-              SQL Preview
-            </label>
-
-            <textarea
-              value={selectedAction.sqlPreview}
-              readOnly
-              className="w-full h-36 bg-slate-950 border border-slate-800 rounded-xl p-3 font-mono text-xs text-blue-400 focus:outline-none resize-none"
-              spellCheck="false"
-            />
-          </div>
-
-          <div className="lg:col-span-4 flex flex-col justify-between space-y-3">
-            <div className="bg-slate-950 border border-slate-800 rounded-xl p-4">
-              <div className="text-[10px] text-slate-400 uppercase font-bold tracking-wider">
-                Selected Action
+        <div className="lg:col-span-7 space-y-4">
+          <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <BarChart3 className="w-4 h-4 text-blue-600" />
+              <div>
+                <span className="text-slate-800 font-bold text-xs block">Results</span>
+                <span className="text-[10px] text-slate-500 font-semibold">{lastRunTitle}</span>
               </div>
-
-              <div className="text-sm font-bold text-white mt-2">
-                {selectedAction.title}
-              </div>
-
-              <p className="text-xs text-slate-400 mt-2 leading-relaxed">
-                {selectedAction.description}
-              </p>
             </div>
 
             <button
-              onClick={runAction}
-              disabled={actionLoading !== null}
-              className="w-full bg-blue-600 text-white font-bold text-xs py-3 rounded-xl flex items-center justify-center space-x-1.5 hover:bg-blue-700 cursor-pointer shadow-sm transition disabled:opacity-50"
+              onClick={clearResults}
+              disabled={!resultRows}
+              className="px-3 py-1.5 border border-blue-200 text-blue-700 text-xs font-semibold rounded-lg hover:bg-blue-50 cursor-pointer disabled:opacity-40"
             >
-              <Play className="w-3.5 h-3.5 fill-white text-white" />
-              <span>{actionLoading ? 'Running...' : 'Execute Selected Action'}</span>
+              Clear Results
             </button>
           </div>
-        </div>
 
-        <div className="bg-slate-950 rounded-xl border border-slate-800 overflow-hidden">
-          <div className="p-3 bg-slate-900 border-b border-slate-800 flex justify-between items-center text-[10px] font-mono text-slate-400">
-            <span>
-              Results Area - {lastRunTitle}
-            </span>
+          {resultMessage && (
+            <div className="bg-blue-50 border border-blue-100 text-blue-700 rounded-xl px-4 py-3 text-xs font-semibold">
+              {resultMessage}
+            </div>
+          )}
+
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            {!resultRows && (
+              <div className="p-12 text-center text-xs text-slate-400">
+                Choose an action and click Run. The result table will appear here.
+              </div>
+            )}
 
             {resultRows && (
-              <button onClick={() => setResultRows(null)} className="hover:text-white cursor-pointer">
-                Clear Results
-              </button>
+              <>
+                <div className="overflow-auto max-h-[580px]">
+                  <table className="w-full text-left text-xs min-w-[850px]">
+                    <thead className="bg-[#f8fafc] border-b border-slate-200 text-slate-500 font-semibold uppercase text-[10px] tracking-wider sticky top-0 z-10">
+                      <tr>
+                        {columns.map(col => (
+                          <th key={col} className="px-5 py-3.5 whitespace-nowrap">
+                            {formatHeader(col)}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+
+                    <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
+                      {currentRows.length === 0 && (
+                        <tr>
+                          <td className="px-5 py-10 text-center text-slate-400" colSpan={columns.length || 1}>
+                            The action ran successfully but returned no rows.
+                          </td>
+                        </tr>
+                      )}
+
+                      {currentRows.map((row, rowIndex) => (
+                        <tr key={rowIndex} className="hover:bg-blue-50/50 transition-colors">
+                          {columns.map(col => (
+                            <td key={col} className="px-5 py-4 whitespace-nowrap">
+                              {highlightSearch(row[col])}
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="p-4 border-t border-slate-100 bg-[#f8fafc] flex flex-wrap items-center justify-between gap-3 text-[11px] text-slate-500">
+                  <span>
+                    Showing {resultRows.length === 0 ? 0 : firstRowIndex + 1} - {Math.min(firstRowIndex + rowsPerPage, resultRows.length)} of {resultRows.length} result rows
+                  </span>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      disabled={safeCurrentPage === 1}
+                      onClick={() => setCurrentPage(page => Math.max(1, page - 1))}
+                      className="px-2.5 py-1 border border-slate-200 rounded-md bg-white hover:bg-slate-50 transition cursor-pointer disabled:opacity-40"
+                    >
+                      Prev
+                    </button>
+
+                    <span className="px-3 py-1 border border-slate-200 rounded-md bg-white">
+                      Page {safeCurrentPage} / {totalPages}
+                    </span>
+
+                    <button
+                      disabled={safeCurrentPage === totalPages}
+                      onClick={() => setCurrentPage(page => Math.min(totalPages, page + 1))}
+                      className="px-2.5 py-1 border border-slate-200 rounded-md bg-white hover:bg-slate-50 transition cursor-pointer disabled:opacity-40"
+                    >
+                      Next
+                    </button>
+
+                    <input
+                      type="number"
+                      min="1"
+                      max={totalPages}
+                      value={pageInput}
+                      onChange={(e) => setPageInput(e.target.value)}
+                      placeholder="Page"
+                      className="w-20 px-2 py-1 border border-slate-200 rounded-md outline-none text-xs"
+                    />
+
+                    <button
+                      onClick={goToPage}
+                      className="px-3 py-1 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition cursor-pointer"
+                    >
+                      Go
+                    </button>
+                  </div>
+                </div>
+              </>
             )}
           </div>
 
-          {!resultRows && (
-            <div className="p-8 text-center text-xs text-slate-500">
-              Choose an action above and click Execute Selected Action. The PostgreSQL result table will appear here.
-            </div>
-          )}
-
-          {resultRows && (
-            <div className="max-h-80 overflow-auto">
-              <table className="w-full text-left text-[11px] font-mono text-slate-300">
-                <thead className="bg-slate-900 text-slate-500 border-b border-slate-800 font-semibold sticky top-0 z-10">
-                  <tr>
-                    {columns.map(col => (
-                      <th key={col} className="px-4 py-2 whitespace-nowrap">
-                        {col}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-
-                <tbody className="divide-y divide-slate-900">
-                  {resultRows.length === 0 && (
-                    <tr>
-                      <td className="px-4 py-8 text-center text-slate-500" colSpan={columns.length || 1}>
-                        The action ran successfully but returned no rows.
-                      </td>
-                    </tr>
-                  )}
-
-                  {resultRows.map((row, rowIndex) => (
-                    <tr key={rowIndex} className="hover:bg-slate-900/50">
-                      {columns.map(col => (
-                        <td key={col} className="px-4 py-2 whitespace-nowrap">
-                          {formatValue(row[col])}
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      </div>
-
-      <div className="bg-white rounded-2xl border border-gray-100 shadow-xs p-5">
-        <div className="flex items-start space-x-3">
-          <Database className="w-5 h-5 text-blue-600 mt-0.5" />
-
-          <div>
-            <h3 className="text-sm font-bold text-gray-900">
-              What this screen demonstrates
-            </h3>
-
-            <p className="text-xs text-gray-500 mt-2 leading-relaxed">
-              This screen demonstrates the Stage 5 requirement of running database actions from the GUI.
-              It includes prepared Stage 2 queries and prepared Stage 4 function/procedure actions.
-              The user chooses an action, clicks Execute, and the result is displayed in the results table.
-            </p>
-          </div>
         </div>
       </div>
     </div>

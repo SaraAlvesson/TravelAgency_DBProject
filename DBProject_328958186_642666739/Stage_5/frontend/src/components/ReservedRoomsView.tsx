@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Search,
   Plus,
-  RefreshCw,
+  Trash2,
   Calendar,
   Bed,
   Link2,
@@ -95,7 +95,7 @@ type DbPackage = {
 
 type ActionLoading = null | 'refresh' | 'add' | 'update' | 'delete';
 
-const MAX_SEARCH_RESULTS = 100;
+const MAX_SEARCH_RESULTS = 50;
 
 export default function ReservedRoomsView({
   reservedRooms,
@@ -134,6 +134,11 @@ export default function ReservedRoomsView({
   const [toastType, setToastType] = useState<'success' | 'error' | 'info'>('info');
   const [actionLoading, setActionLoading] = useState<ActionLoading>(null);
   const [hasLoadedFromDb, setHasLoadedFromDb] = useState(false);
+  const [filterStatus, setFilterStatus] = useState<'All' | 'Confirmed' | 'Pending'>('All');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageInput, setPageInput] = useState('');
+
+  const itemsPerPage = 500;
 
   const cleanText = (value: string | null | undefined) => {
     return value ? value.trim() : '';
@@ -168,6 +173,41 @@ export default function ReservedRoomsView({
     if (toastType === 'success') return 'bg-green-600';
     if (toastType === 'error') return 'bg-red-600';
     return 'bg-gray-900';
+  };
+
+
+  const highlightSearch = (value: string | number | undefined | null) => {
+    const text = value === null || value === undefined || value === '' ? 'Not filled' : String(value);
+
+    if (!searchQuery.trim()) {
+      return text;
+    }
+
+    const search = searchQuery.trim();
+    const lowerText = text.toLowerCase();
+    const lowerSearch = search.toLowerCase();
+    const index = lowerText.indexOf(lowerSearch);
+
+    if (index === -1) {
+      return text;
+    }
+
+    return (
+      <>
+        {text.substring(0, index)}
+        <mark className="bg-yellow-200 px-0.5 rounded">
+          {text.substring(index, index + search.length)}
+        </mark>
+        {text.substring(index + search.length)}
+      </>
+    );
+  };
+
+  const closeOpenListsLater = () => {
+    window.setTimeout(() => {
+      setShowBookingResults(false);
+      setShowRoomResults(false);
+    }, 180);
   };
 
   const getResponseErrorMessage = async (response: Response) => {
@@ -367,8 +407,8 @@ export default function ReservedRoomsView({
 
     if (!booking) {
       return {
-        title: `Booking ${bookingId}`,
-        subtitle: 'Unknown booking'
+        title: 'Unknown reservation',
+        subtitle: 'The selected booking was not found'
       };
     }
 
@@ -380,10 +420,13 @@ export default function ReservedRoomsView({
       : 'Unknown customer';
 
     const packageName = pkg ? pkg.packageName || pkg.name || 'Unknown package' : 'Unknown package';
+    const entryDate = formatDate(booking.entryDate) || formatDate(pkg?.startDate);
+    const endDate = formatDate(booking.endDate) || formatDate(pkg?.endDate);
+    const dateText = entryDate && endDate ? `${entryDate} to ${endDate}` : 'Travel dates not filled';
 
     return {
-      title: `Booking ${booking.id} - ${customerName || 'Unnamed customer'}`,
-      subtitle: `${packageName} | ${booking.entryDate || 'No entry date'} to ${booking.endDate || 'No end date'}`
+      title: `Reservation - ${customerName || 'Unnamed customer'}`,
+      subtitle: `${packageName} | ${dateText}`
     };
   };
 
@@ -399,8 +442,8 @@ export default function ReservedRoomsView({
 
     if (!room) {
       return {
-        title: `Room ${roomId}`,
-        subtitle: 'Unknown room'
+        title: 'Unknown room',
+        subtitle: 'The selected room was not found'
       };
     }
 
@@ -419,6 +462,10 @@ export default function ReservedRoomsView({
     const search = bookingSearchQuery.toLowerCase().trim();
 
     const results = bookingOptions.filter(booking => {
+      if (cleanText(booking.status).toLowerCase() === 'cancelled') {
+        return false;
+      }
+
       const label = getBookingLabel(booking.id);
 
       if (!search) return true;
@@ -444,6 +491,14 @@ export default function ReservedRoomsView({
     const search = roomSearchQuery.toLowerCase().trim();
 
     const results = roomOptions.filter(room => {
+      const isOriginalRoom = originalRoomId && String(room.id) === String(originalRoomId);
+      const roomLinkedToCurrentBooking = formData.bookingId && String((room as any).bookingId || '') === String(formData.bookingId);
+      const canBeAssigned = Boolean(room.isAvailable) || Boolean(isOriginalRoom) || Boolean(roomLinkedToCurrentBooking);
+
+      if (!canBeAssigned) {
+        return false;
+      }
+
       const label = getRoomLabel(room.id);
 
       if (!search) return true;
@@ -464,29 +519,51 @@ export default function ReservedRoomsView({
     });
 
     return results.slice(0, MAX_SEARCH_RESULTS);
-  }, [roomOptions, roomSearchQuery, roomMap, hotelMap]);
+  }, [roomOptions, roomSearchQuery, roomMap, hotelMap, originalRoomId, formData.bookingId]);
 
   const filteredReservedRooms = useMemo(() => {
     const search = searchQuery.toLowerCase().trim();
 
     return visibleReservedRooms.filter(item => {
+      const booking = bookingMap.get(String(item.bookingId));
+      const bookingStatus = cleanText(booking?.status) || 'Pending';
+
+      if (bookingStatus.toLowerCase() === 'cancelled') {
+        return false;
+      }
+
+      if (filterStatus !== 'All' && bookingStatus !== filterStatus) {
+        return false;
+      }
+
       const bookingLabel = getBookingLabel(item.bookingId);
       const roomLabel = getRoomLabel(item.roomId);
       const hotelName = getHotelName((item as any).hotelId);
 
       const searchText = [
+        item.bookingId,
+        item.roomId,
         bookingLabel.title,
         bookingLabel.subtitle,
         roomLabel.title,
         roomLabel.subtitle,
-        hotelName
+        hotelName,
+        bookingStatus
       ]
         .join(' ')
         .toLowerCase();
 
       return searchText.includes(search);
     });
-  }, [visibleReservedRooms, searchQuery, bookingMap, roomMap, customerMap, hotelMap, packageMap]);
+  }, [visibleReservedRooms, searchQuery, filterStatus, bookingMap, roomMap, customerMap, hotelMap, packageMap]);
+
+  const clearFilters = () => {
+    setSearchQuery('');
+    setFilterStatus('All');
+    setCurrentPage(1);
+    setPageInput('');
+    showToast('Filters cleared.', 'info');
+  };
 
   const clearForm = () => {
     setFormData(emptyForm);
@@ -527,6 +604,37 @@ export default function ReservedRoomsView({
     });
   };
 
+
+  const buildRoomBody = (room: Room, bookingId: string | null) => {
+    return {
+      hotelId: room.hotelId || null,
+      roomType: cleanText(room.roomType) || null,
+      pricePerNight: room.pricePerNight ?? null,
+      capacity: room.capacity ?? null,
+      beds: room.beds ?? null,
+      availabilityStatus: bookingId ? 'Occupied' : 'Available',
+      bookingId
+    };
+  };
+
+  const updateRoomAllocation = async (roomId: string, bookingId: string | null) => {
+    const room = roomMap.get(String(roomId));
+
+    if (!room) {
+      return;
+    }
+
+    const response = await fetchWithTimeout(`http://localhost:5000/api/rooms/${roomId}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(buildRoomBody(room, bookingId))
+    });
+
+    if (!response.ok) {
+      throw new Error(await getResponseErrorMessage(response));
+    }
+  };
+
   const validateForm = () => {
     if (!formData.bookingId) {
       showToast('Please choose a booking.', 'error');
@@ -554,6 +662,19 @@ export default function ReservedRoomsView({
 
     if (!room.hotelId || !hotelMap.get(String(room.hotelId))) {
       showToast('The selected room is not connected to an existing hotel.', 'error');
+      return false;
+    }
+
+    if (cleanText(booking.status).toLowerCase() === 'cancelled') {
+      showToast('Cancelled bookings cannot receive room reservations.', 'error');
+      return false;
+    }
+
+    const isOriginalRoom = originalRoomId && String(room.id) === String(originalRoomId);
+    const roomLinkedToThisBooking = String((room as any).bookingId || '') === String(formData.bookingId || '');
+
+    if (!room.isAvailable && !isOriginalRoom && !roomLinkedToThisBooking) {
+      showToast('This room is already occupied. Please choose an available room.', 'error');
       return false;
     }
 
@@ -692,9 +813,41 @@ export default function ReservedRoomsView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+
+  const totalReservations = visibleReservedRooms.length;
+  const activeReservationsCount = visibleReservedRooms.filter(item => {
+    const booking = bookingMap.get(String(item.bookingId));
+    return cleanText(booking?.status).toLowerCase() !== 'cancelled';
+  }).length;
+  const confirmedReservationsCount = visibleReservedRooms.filter(item => {
+    const booking = bookingMap.get(String(item.bookingId));
+    return cleanText(booking?.status) === 'Confirmed';
+  }).length;
+  const pendingReservationsCount = visibleReservedRooms.filter(item => {
+    const booking = bookingMap.get(String(item.bookingId));
+    return cleanText(booking?.status) === 'Pending';
+  }).length;
+
+  const totalPages = Math.ceil(filteredReservedRooms.length / itemsPerPage) || 1;
+  const safeCurrentPage = Math.min(currentPage, totalPages);
+  const indexOfLastReservation = safeCurrentPage * itemsPerPage;
+  const indexOfFirstReservation = indexOfLastReservation - itemsPerPage;
+  const currentReservedRooms = filteredReservedRooms.slice(indexOfFirstReservation, indexOfLastReservation);
+
+  const goToPage = () => {
+    const wantedPage = Number(pageInput);
+
+    if (!wantedPage || wantedPage < 1 || wantedPage > totalPages) {
+      showToast(`Page must be between 1 and ${totalPages}.`, 'error');
+      return;
+    }
+
+    setCurrentPage(wantedPage);
+  };
+
   const handleAssign = async () => {
     if (selectedId) {
-      showToast('You are editing an existing reservation link. Click Clear before adding a new one.', 'info');
+      showToast('You are editing an existing reservation link. Click Add New Link before adding a new one.', 'info');
       return;
     }
 
@@ -714,10 +867,13 @@ export default function ReservedRoomsView({
       const savedItem: DbReservedRoom = await response.json();
       const newItem = mapDbReservedRoomToFrontend(savedItem);
 
+      await updateRoomAllocation(newItem.roomId, newItem.bookingId);
+      await loadRoomsFromDatabase();
+
       setReservedRooms(prev => [newItem, ...prev]);
       clearForm();
 
-      showToast('Room reservation link added successfully.', 'success');
+      showToast('Room allocated successfully. The room is now marked as occupied.', 'success');
     } catch (error) {
       console.error('Error adding reserved room:', error);
       showToast(error instanceof Error ? error.message : 'Room reservation link was not added.', 'error');
@@ -781,12 +937,36 @@ export default function ReservedRoomsView({
       const updatedDbItem: DbReservedRoom = await response.json();
       const updatedItem = mapDbReservedRoomToFrontend(updatedDbItem);
 
+      if (String(originalRoomId) !== String(updatedItem.roomId)) {
+        await updateRoomAllocation(originalRoomId, null);
+      }
+
+      await updateRoomAllocation(updatedItem.roomId, updatedItem.bookingId);
+      await loadRoomsFromDatabase();
+
       setReservedRooms(prev =>
         prev.map(item => String(item.id) === String(selectedId) ? updatedItem : item)
       );
 
-      handleLoadSelected(updatedItem);
-      showToast('Reservation link updated successfully.', 'success');
+      const updatedHotelId = (updatedItem as any).hotelId || roomMap.get(String(updatedItem.roomId))?.hotelId || '';
+      const updatedBookingLabel = getBookingLabel(updatedItem.bookingId);
+      const updatedRoomLabel = getRoomLabel(updatedItem.roomId);
+
+      setSelectedId(updatedItem.id);
+      setOriginalBookingId(String(updatedItem.bookingId));
+      setOriginalRoomId(String(updatedItem.roomId));
+      setOriginalHotelId(String(updatedHotelId));
+      setFormData({
+        bookingId: String(updatedItem.bookingId),
+        roomId: String(updatedItem.roomId),
+        hotelId: String(updatedHotelId)
+      } as Partial<ReservedRoom>);
+      setBookingSearchQuery(updatedBookingLabel.title);
+      setRoomSearchQuery(updatedRoomLabel.title);
+      setShowBookingResults(false);
+      setShowRoomResults(false);
+
+      showToast('Reservation link updated successfully. Room availability was updated too.', 'success');
     } catch (error) {
       console.error('Error updating reserved room:', error);
       showToast(error instanceof Error ? error.message : 'Reservation link was not updated.', 'error');
@@ -811,10 +991,13 @@ export default function ReservedRoomsView({
 
       if (!response.ok) throw new Error(await getResponseErrorMessage(response));
 
+      await updateRoomAllocation(originalRoomId, null);
+      await loadRoomsFromDatabase();
+
       setReservedRooms(prev => prev.filter(item => String(item.id) !== String(selectedId)));
       clearForm();
 
-      showToast('Room reservation link deleted successfully.', 'success');
+      showToast('Reservation link removed. The room is now available again.', 'success');
     } catch (error) {
       console.error('Error deleting reserved room:', error);
       showToast(error instanceof Error ? error.message : 'Room reservation link was not deleted.', 'error');
@@ -823,14 +1006,6 @@ export default function ReservedRoomsView({
     }
   };
 
-  const handleRefresh = async () => {
-    await loadBookingsFromDatabase();
-    await loadRoomsFromDatabase();
-    await loadCustomersFromDatabase();
-    await loadHotelsFromDatabase();
-    await loadPackagesFromDatabase();
-    await loadReservedRoomsFromDatabase(true);
-  };
 
   return (
     <div className="space-y-6">
@@ -854,10 +1029,29 @@ export default function ReservedRoomsView({
             type="search"
             placeholder="Search reservation mappings..."
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            onChange={(e) => { setSearchQuery(e.target.value); setCurrentPage(1); setPageInput(''); }}
             autoComplete="new-password"
             className="pl-8 pr-3 py-1.5 w-full bg-white border border-gray-200 rounded-xl text-xs font-medium focus:ring-1 focus:ring-blue-500 outline-none"
           />
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+        <div className="bg-white rounded-xl border border-gray-100 p-4 shadow-xs">
+          <div className="text-[10px] text-gray-400 font-bold uppercase">Total Links</div>
+          <div className="text-xl font-bold text-gray-900 mt-1">{totalReservations}</div>
+        </div>
+        <div className="bg-white rounded-xl border border-gray-100 p-4 shadow-xs">
+          <div className="text-[10px] text-gray-400 font-bold uppercase">Active Links</div>
+          <div className="text-xl font-bold text-gray-900 mt-1">{activeReservationsCount}</div>
+        </div>
+        <div className="bg-white rounded-xl border border-gray-100 p-4 shadow-xs">
+          <div className="text-[10px] text-gray-400 font-bold uppercase">Confirmed</div>
+          <div className="text-xl font-bold text-gray-900 mt-1">{confirmedReservationsCount}</div>
+        </div>
+        <div className="bg-white rounded-xl border border-gray-100 p-4 shadow-xs">
+          <div className="text-[10px] text-gray-400 font-bold uppercase">Pending</div>
+          <div className="text-xl font-bold text-gray-900 mt-1">{pendingReservationsCount}</div>
         </div>
       </div>
 
@@ -869,7 +1063,7 @@ export default function ReservedRoomsView({
               <span>Room Allocator</span>
             </span>
             <button onClick={clearForm} className="text-[10px] text-blue-600 hover:underline font-bold uppercase cursor-pointer">
-              Clear
+              Add New Link
             </button>
           </div>
 
@@ -901,11 +1095,16 @@ export default function ReservedRoomsView({
                   setFormData(prev => ({ ...prev, bookingId: '' }));
                 }}
                 onFocus={() => setShowBookingResults(true)}
+                onBlur={closeOpenListsLater}
                 placeholder={`Search all ${bookingOptions.length} bookings...`}
                 autoComplete="new-password"
                 className="w-full pl-8 pr-3 py-2 border border-gray-200 rounded-lg text-xs font-semibold text-gray-700 bg-white focus:border-blue-500 outline-none"
               />
             </div>
+
+            <p className="text-[10px] text-slate-400 font-semibold mt-1">
+              Showing up to {MAX_SEARCH_RESULTS} bookings. Type more letters to search the full booking list.
+            </p>
 
             {showBookingResults && (
               <div className="absolute z-40 mt-1 w-full max-h-64 overflow-y-auto bg-white border border-gray-200 rounded-xl shadow-xl">
@@ -916,7 +1115,7 @@ export default function ReservedRoomsView({
                     <button
                       key={booking.id}
                       type="button"
-                      onClick={() => selectBooking(booking)}
+                      onMouseDown={() => selectBooking(booking)}
                       className="w-full text-left px-3 py-2 hover:bg-blue-50 border-b border-gray-50 last:border-b-0"
                     >
                       <div className="text-xs font-bold text-gray-900">{label.title}</div>
@@ -954,11 +1153,16 @@ export default function ReservedRoomsView({
                   setFormData(prev => ({ ...prev, roomId: '', hotelId: '' } as Partial<ReservedRoom>));
                 }}
                 onFocus={() => setShowRoomResults(true)}
-                placeholder={`Search all ${roomOptions.length} rooms...`}
+                onBlur={closeOpenListsLater}
+                placeholder={`Search all ${roomOptions.length} available rooms...`}
                 autoComplete="new-password"
                 className="w-full pl-8 pr-3 py-2 border border-gray-200 rounded-lg text-xs font-semibold text-gray-700 bg-white focus:border-blue-500 outline-none"
               />
             </div>
+
+            <p className="text-[10px] text-slate-400 font-semibold mt-1">
+              Showing up to {MAX_SEARCH_RESULTS} available rooms. Type more letters to search the full room list.
+            </p>
 
             {showRoomResults && (
               <div className="absolute z-40 mt-1 w-full max-h-64 overflow-y-auto bg-white border border-gray-200 rounded-xl shadow-xl">
@@ -969,7 +1173,7 @@ export default function ReservedRoomsView({
                     <button
                       key={room.id}
                       type="button"
-                      onClick={() => selectRoom(room)}
+                      onMouseDown={() => selectRoom(room)}
                       className="w-full text-left px-3 py-2 hover:bg-blue-50 border-b border-gray-50 last:border-b-0"
                     >
                       <div className="text-xs font-bold text-gray-900">{label.title}</div>
@@ -1018,35 +1222,46 @@ export default function ReservedRoomsView({
             >
               {actionLoading === 'update' ? 'Updating...' : 'Update Link'}
             </button>
-
-            <button
-              onClick={handleRemove}
-              disabled={!selectedId || actionLoading !== null}
-              className={`w-full border text-center rounded-lg py-2 text-xs font-bold transition cursor-pointer ${
-                selectedId
-                  ? 'border-red-200 bg-red-50 text-red-600 hover:bg-red-100'
-                  : 'border-gray-100 bg-gray-50 text-gray-400 cursor-not-allowed'
-              }`}
-            >
-              {actionLoading === 'delete' ? 'Deleting...' : 'Delete Link'}
-            </button>
           </div>
         </div>
 
         <div className="lg:col-span-8 space-y-4">
-          <div className="bg-white p-4 rounded-xl border border-gray-100 shadow-xs flex items-center justify-between">
+          <div className="bg-white p-4 rounded-xl border border-gray-100 shadow-xs flex flex-wrap items-center justify-between gap-3">
             <span className="font-semibold text-xs text-gray-700 font-display">
               Active Reservation Allocations ({filteredReservedRooms.length})
             </span>
 
-            <button
-              onClick={handleRefresh}
-              disabled={actionLoading !== null}
-              className="p-1 px-2.5 border border-gray-200 rounded-lg text-xs font-semibold hover:bg-gray-50 transition cursor-pointer flex items-center space-x-1 disabled:opacity-50"
-            >
-              <RefreshCw className="w-3" />
-              <span>{actionLoading === 'refresh' ? 'Refreshing...' : 'Refresh DB'}</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={filterStatus}
+                onChange={(e) => { setFilterStatus(e.target.value as 'All' | 'Confirmed' | 'Pending'); setCurrentPage(1); setPageInput(''); }}
+                className="px-3 py-1.5 border border-gray-200 rounded-lg text-xs font-semibold bg-white text-gray-600 outline-none cursor-pointer"
+              >
+                <option value="All">All Active Bookings</option>
+                <option value="Confirmed">Confirmed Only</option>
+                <option value="Pending">Pending Only</option>
+              </select>
+
+              <button
+                onClick={clearFilters}
+                className="px-3 py-1.5 border border-blue-200 rounded-lg text-xs font-semibold bg-white text-blue-700 hover:bg-blue-50"
+              >
+                Clear Filters
+              </button>
+
+              <button
+                onClick={handleRemove}
+                disabled={!selectedId || actionLoading !== null}
+                className={`px-3 py-1.5 text-xs font-semibold rounded-lg flex items-center space-x-1 border transition ${
+                  selectedId
+                    ? 'bg-red-50 text-red-700 border-red-200 hover:bg-red-100 cursor-pointer'
+                    : 'bg-gray-50 text-gray-400 border-gray-100 cursor-not-allowed'
+                }`}
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>{actionLoading === 'delete' ? 'Deleting...' : 'Delete Selected'}</span>
+              </button>
+            </div>
           </div>
 
           <div className="bg-white rounded-2xl border border-gray-100 shadow-xs overflow-hidden">
@@ -1071,7 +1286,7 @@ export default function ReservedRoomsView({
                     </tr>
                   )}
 
-                  {hasLoadedFromDb && filteredReservedRooms.map((item, index) => {
+                  {hasLoadedFromDb && currentReservedRooms.map((item, index) => {
                     const isSelected = selectedId === item.id;
                     const bookingLabel = getBookingLabel(item.bookingId);
                     const roomLabel = getRoomLabel(item.roomId);
@@ -1101,15 +1316,15 @@ export default function ReservedRoomsView({
                         </td>
 
                         <td className="px-5 py-4 font-bold text-gray-500">
-                          {index + 1}
+                          {indexOfFirstReservation + index + 1}
                         </td>
 
                         <td className="px-5 py-4 font-semibold text-gray-900">
                           <span className="flex items-start space-x-1.5">
                             <Calendar className="w-3.5 h-3.5 text-gray-400 mt-0.5" />
                             <span>
-                              <span className="block">{bookingLabel.title}</span>
-                              <span className="block text-[10px] text-gray-400 mt-0.5">{bookingLabel.subtitle}</span>
+                              <span className="block">{highlightSearch(bookingLabel.title)}</span>
+                              <span className="block text-[10px] text-gray-400 mt-0.5">{highlightSearch(bookingLabel.subtitle)}</span>
                             </span>
                           </span>
                         </td>
@@ -1118,8 +1333,8 @@ export default function ReservedRoomsView({
                           <span className="flex items-start space-x-1.5">
                             <Bed className="w-3.5 h-3.5 text-blue-400 mt-0.5" />
                             <span>
-                              <span className="block">{roomLabel.title}</span>
-                              <span className="block text-[10px] text-gray-400 mt-0.5">{roomLabel.subtitle}</span>
+                              <span className="block">{highlightSearch(roomLabel.title)}</span>
+                              <span className="block text-[10px] text-gray-400 mt-0.5">{highlightSearch(roomLabel.subtitle)}</span>
                             </span>
                           </span>
                         </td>
@@ -1127,7 +1342,7 @@ export default function ReservedRoomsView({
                         <td className="px-5 py-4 font-semibold text-gray-900">
                           <span className="flex items-center space-x-1.5">
                             <Building className="w-3.5 h-3.5 text-gray-400" />
-                            <span>{getHotelName(hotelId)}</span>
+                            <span>{highlightSearch(getHotelName(hotelId))}</span>
                           </span>
                         </td>
                       </tr>
@@ -1145,10 +1360,52 @@ export default function ReservedRoomsView({
               </table>
             </div>
 
-            <div className="p-4 border-t border-gray-50 flex items-center justify-between text-[11px] text-gray-500 font-medium font-sans">
-              <span>Showing {filteredReservedRooms.length} of {visibleReservedRooms.length} entries</span>
-              <div className="flex items-center space-x-1">
-                <button className="px-2.5 py-1 border border-gray-200 rounded">1</button>
+            <div className="p-4 border-t border-gray-50 flex flex-wrap items-center justify-between gap-3 text-[11px] text-gray-500 font-medium font-sans">
+              <span>
+                Showing {filteredReservedRooms.length === 0 ? 0 : indexOfFirstReservation + 1} - {Math.min(indexOfLastReservation, filteredReservedRooms.length)} of {filteredReservedRooms.length} entries
+              </span>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="px-3 py-1 border border-gray-200 rounded-md bg-gray-50">
+                  {itemsPerPage} rows per page
+                </span>
+
+                <button
+                  disabled={safeCurrentPage === 1}
+                  onClick={() => setCurrentPage(page => Math.max(1, page - 1))}
+                  className="px-2.5 py-1 border border-gray-200 rounded-md hover:bg-gray-50 transition cursor-pointer disabled:opacity-40"
+                >
+                  Prev
+                </button>
+
+                <span className="px-3 py-1 border border-gray-200 rounded-md bg-gray-50">
+                  Page {safeCurrentPage} / {totalPages}
+                </span>
+
+                <button
+                  disabled={safeCurrentPage === totalPages}
+                  onClick={() => setCurrentPage(page => Math.min(totalPages, page + 1))}
+                  className="px-2.5 py-1 border border-gray-200 rounded-md hover:bg-gray-50 transition cursor-pointer disabled:opacity-40"
+                >
+                  Next
+                </button>
+
+                <input
+                  type="number"
+                  min="1"
+                  max={totalPages}
+                  value={pageInput}
+                  onChange={(e) => setPageInput(e.target.value)}
+                  placeholder="Page"
+                  className="w-20 px-2 py-1 border border-gray-200 rounded-md outline-none text-xs"
+                />
+
+                <button
+                  onClick={goToPage}
+                  className="px-3 py-1 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition cursor-pointer"
+                >
+                  Go
+                </button>
               </div>
             </div>
           </div>

@@ -1,10 +1,10 @@
 import React, { useMemo, useState } from 'react';
-import { 
-  Users, 
-  Search, 
-  Plus, 
-  Trash2, 
-  RefreshCw, 
+import {
+  Users,
+  Search,
+  Plus,
+  Trash2,
+  RefreshCw,
   HelpCircle
 } from 'lucide-react';
 import { Customer } from '../types';
@@ -124,10 +124,42 @@ export default function CustomersView({ customers, setCustomers }: CustomersView
     return 'bg-gray-900';
   };
 
-  const getResponseErrorMessage = async (response: Response) => {
+  const getResponseErrorMessage = async (response: Response, action: 'add' | 'update' | 'delete' = 'add') => {
     try {
       const data = await response.json();
-      return data?.detail || data?.error || data?.message || `Request failed with status ${response.status}`;
+      const message = String(data?.detail || data?.error || data?.message || '');
+
+      const lowerMessage = message.toLowerCase();
+
+      if (
+        lowerMessage.includes('duplicate') ||
+        lowerMessage.includes('unique') ||
+        lowerMessage.includes('already exists')
+      ) {
+        if (lowerMessage.includes('passport')) {
+          return 'Passport number already exists for another customer.';
+        }
+
+        if (lowerMessage.includes('email')) {
+          return 'Email address already exists for another customer.';
+        }
+
+        return 'This customer already exists. Email and passport number must be unique.';
+      }
+
+      if (
+        action === 'delete' &&
+        (
+          lowerMessage.includes('foreign key') ||
+          lowerMessage.includes('referenced') ||
+          lowerMessage.includes('connected') ||
+          lowerMessage.includes('violates')
+        )
+      ) {
+        return 'This customer cannot be deleted because existing bookings are linked to this customer.';
+      }
+
+      return message || `Request failed with status ${response.status}`;
     } catch {
       return `Request failed with status ${response.status}`;
     }
@@ -181,16 +213,73 @@ export default function CustomersView({ customers, setCustomers }: CustomersView
     };
   };
 
+  const normalizedEmail = () => cleanText(formData.email).toLowerCase();
+  const normalizedPassport = () => cleanText(formData.passportNumber).toLowerCase();
+
+  const emailExistsForAnotherCustomer = () => {
+    const email = normalizedEmail();
+
+    if (!email) {
+      return false;
+    }
+
+    return customers.some(customer =>
+      customer.id !== selectedId &&
+      cleanText(customer.email).toLowerCase() === email
+    );
+  };
+
+  const passportExistsForAnotherCustomer = () => {
+    const passportNumber = normalizedPassport();
+
+    if (!passportNumber) {
+      return false;
+    }
+
+    return customers.some(customer =>
+      customer.id !== selectedId &&
+      cleanText(customer.passportNumber).toLowerCase() === passportNumber
+    );
+  };
+
   const validateForm = () => {
-    if (
-      !cleanText(formData.firstName) ||
-      !cleanText(formData.lastName) ||
-      !cleanText(formData.email) ||
-      !cleanText(formData.phone) ||
-      !formData.birthDate ||
-      !cleanText(formData.passportNumber)
-    ) {
-      showToast('Missing required fields: first name, last name, email, phone, birth date and passport number.', 'error');
+    if (!cleanText(formData.firstName)) {
+      showToast('First name is required.', 'error');
+      return false;
+    }
+
+    if (!cleanText(formData.lastName)) {
+      showToast('Last name is required.', 'error');
+      return false;
+    }
+
+    if (!cleanText(formData.email)) {
+      showToast('Email address is required.', 'error');
+      return false;
+    }
+
+    if (!cleanText(formData.phone)) {
+      showToast('Phone number is required.', 'error');
+      return false;
+    }
+
+    if (!formData.birthDate) {
+      showToast('Birth date is required.', 'error');
+      return false;
+    }
+
+    if (!cleanText(formData.passportNumber)) {
+      showToast('Passport number is required.', 'error');
+      return false;
+    }
+
+    if (emailExistsForAnotherCustomer()) {
+      showToast('Email address already exists for another customer.', 'error');
+      return false;
+    }
+
+    if (passportExistsForAnotherCustomer()) {
+      showToast('Passport number already exists for another customer.', 'error');
       return false;
     }
 
@@ -219,7 +308,7 @@ export default function CustomersView({ customers, setCustomers }: CustomersView
       });
 
       if (!response.ok) {
-        throw new Error(await getResponseErrorMessage(response));
+        throw new Error(await getResponseErrorMessage(response, 'add'));
       }
 
       const savedCustomer: DbCustomer = await response.json();
@@ -289,7 +378,7 @@ export default function CustomersView({ customers, setCustomers }: CustomersView
       });
 
       if (!response.ok) {
-        throw new Error(await getResponseErrorMessage(response));
+        throw new Error(await getResponseErrorMessage(response, 'update'));
       }
 
       const updatedDbCustomer: DbCustomer = await response.json();
@@ -329,7 +418,7 @@ export default function CustomersView({ customers, setCustomers }: CustomersView
       });
 
       if (!response.ok) {
-        throw new Error(await getResponseErrorMessage(response));
+        throw new Error(await getResponseErrorMessage(response, 'delete'));
       }
 
       setCustomers(prev => prev.filter(customer => customer.id !== selectedId));
@@ -338,37 +427,17 @@ export default function CustomersView({ customers, setCustomers }: CustomersView
       showToast(`Customer ${customerToDelete?.firstName || ''} ${customerToDelete?.lastName || ''} deleted successfully.`, 'success');
     } catch (error) {
       console.error('Error deleting customer:', error);
-      showToast(error instanceof Error ? error.message : 'Failed to delete customer.', 'error');
+      showToast(
+        error instanceof Error
+          ? error.message
+          : 'This customer cannot be deleted because existing bookings are linked to this customer.',
+        'error'
+      );
     } finally {
       setIsSaving(false);
     }
   };
 
-  const handleRefresh = async () => {
-    try {
-      setIsSaving(true);
-
-      const response = await fetch('http://localhost:5000/api/customers');
-
-      if (!response.ok) {
-        throw new Error(await getResponseErrorMessage(response));
-      }
-
-      const data: DbCustomer[] = await response.json();
-      const mappedCustomers = data.map(mapDbCustomerToFrontend);
-
-      setCustomers(mappedCustomers);
-      setCurrentPage(1);
-      clearForm();
-
-      showToast('Customers refreshed from database.', 'success');
-    } catch (error) {
-      console.error('Error refreshing customers:', error);
-      showToast(error instanceof Error ? error.message : 'Failed to refresh customers.', 'error');
-    } finally {
-      setIsSaving(false);
-    }
-  };
 
   const processedCustomers = useMemo(() => {
     const searchVal = searchQuery.toLowerCase().trim();
@@ -520,6 +589,18 @@ export default function CustomersView({ customers, setCustomers }: CustomersView
       </>
     );
   };
+
+
+  const totalCustomersCount = customers.length;
+  const verifiedCustomersCount = customers.filter(customer => Boolean(customer.phoneVerified)).length;
+  const unverifiedCustomersCount = totalCustomersCount - verifiedCustomersCount;
+  const uniqueCustomerCountriesCount = Array.from(
+    new Set(
+      customers
+        .map(customer => cleanText(customer.country))
+        .filter(Boolean)
+    )
+  ).length;
 
   return (
     <div className="space-y-6">
@@ -743,17 +824,30 @@ export default function CustomersView({ customers, setCustomers }: CustomersView
         </div>
 
         <div className="space-y-4 lg:col-span-8">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            <div className="bg-white rounded-xl border border-gray-100 p-4">
+              <div className="text-[10px] text-gray-400 font-bold uppercase">Total Customers</div>
+              <div className="text-xl font-bold text-gray-900 mt-1">{totalCustomersCount}</div>
+            </div>
+
+            <div className="bg-white rounded-xl border border-gray-100 p-4">
+              <div className="text-[10px] text-gray-400 font-bold uppercase">Phone Verified</div>
+              <div className="text-xl font-bold text-gray-900 mt-1">{verifiedCustomersCount}</div>
+            </div>
+
+            <div className="bg-white rounded-xl border border-gray-100 p-4">
+              <div className="text-[10px] text-gray-400 font-bold uppercase">Not Verified</div>
+              <div className="text-xl font-bold text-gray-900 mt-1">{unverifiedCustomersCount}</div>
+            </div>
+
+            <div className="bg-white rounded-xl border border-gray-100 p-4">
+              <div className="text-[10px] text-gray-400 font-bold uppercase">Countries</div>
+              <div className="text-xl font-bold text-gray-900 mt-1">{uniqueCustomerCountriesCount}</div>
+            </div>
+          </div>
+
           <div className="bg-white p-4 rounded-xl border border-gray-100 shadow-xs flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                onClick={handleRefresh}
-                disabled={isSaving}
-                className="px-3 py-1.5 border border-gray-200 text-gray-700 text-xs font-semibold rounded-lg hover:bg-gray-50 flex items-center space-x-1.5 cursor-pointer disabled:opacity-50"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>Refresh DB</span>
-              </button>
-
               <select
                 value={verifiedFilter}
                 onChange={(e) => handleFilterChange(e.target.value as 'All' | 'Verified' | 'Unverified')}
@@ -802,8 +896,8 @@ export default function CustomersView({ customers, setCustomers }: CustomersView
               disabled={!selectedId || isSaving}
               onClick={handleDeleteSelected}
               className={`px-3 py-1.5 text-xs font-semibold rounded-lg flex items-center space-x-1 border cursor-pointer transition ${
-                selectedId 
-                  ? 'bg-red-50 text-red-700 border-red-200 hover:bg-red-100' 
+                selectedId
+                  ? 'bg-red-50 text-red-700 border-red-200 hover:bg-red-100'
                   : 'bg-gray-50 text-gray-400 border-gray-100 cursor-not-allowed'
               }`}
             >
@@ -838,8 +932,8 @@ export default function CustomersView({ customers, setCustomers }: CustomersView
                     const countryValue = displayCountry(customer.country);
 
                     return (
-                      <tr 
-                        key={customer.id} 
+                      <tr
+                        key={customer.id}
                         onClick={() => handleLoadSelected(customer)}
                         className={`hover:bg-gray-50/50 cursor-pointer transition ${isSelected ? 'bg-blue-50/60' : ''}`}
                       >
@@ -892,8 +986,8 @@ export default function CustomersView({ customers, setCustomers }: CustomersView
 
                         <td className="px-4 py-4">
                           <span className={`inline-flex items-center px-2 py-0.5 text-[10px] font-bold rounded-full ${
-                            customer.phoneVerified 
-                              ? 'bg-blue-50 text-blue-700 border border-blue-100' 
+                            customer.phoneVerified
+                              ? 'bg-blue-50 text-blue-700 border border-blue-100'
                               : 'bg-gray-100 text-gray-500'
                           }`}>
                             {highlightSearch(customer.phoneVerified ? 'Yes' : 'No')}

@@ -84,6 +84,133 @@ type SortOption =
 
 type SortDirection = 'asc' | 'desc';
 
+type SelectOption = {
+  value: string;
+  label: string;
+  helper?: string;
+  disabled?: boolean;
+};
+
+interface SearchableSelectProps {
+  value: string;
+  onChange: (value: string) => void;
+  options: SelectOption[];
+  placeholder: string;
+  searchPlaceholder: string;
+  disabled?: boolean;
+}
+
+function SearchableSelect({
+  value,
+  onChange,
+  options,
+  placeholder,
+  searchPlaceholder,
+  disabled = false
+}: SearchableSelectProps) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [localSearch, setLocalSearch] = useState('');
+
+  const selectedOption = options.find(option => String(option.value) === String(value));
+  const filteredOptions = options.filter(option => {
+    const search = localSearch.trim().toLowerCase();
+
+    if (!search) {
+      return true;
+    }
+
+    return `${option.label} ${option.helper || ''}`.toLowerCase().includes(search);
+  });
+
+  const closeDropdown = () => {
+    setIsOpen(false);
+    setLocalSearch('');
+  };
+
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => {
+          if (!disabled) {
+            setIsOpen(prev => !prev);
+          }
+        }}
+        className="w-full px-3 py-2 border border-gray-200 rounded-lg text-xs font-medium text-gray-700 bg-white focus:border-blue-500 outline-none flex items-center justify-between gap-2 disabled:opacity-50"
+      >
+        <span className={selectedOption ? 'truncate text-gray-800' : 'truncate text-gray-400'}>
+          {selectedOption ? selectedOption.label : placeholder}
+        </span>
+        <span className="text-gray-400">⌄</span>
+      </button>
+
+      {isOpen && (
+        <div className="absolute z-50 mt-1 w-full min-w-[260px] bg-white border border-gray-200 rounded-xl shadow-2xl overflow-hidden">
+          <div className="p-2 border-b border-gray-100 bg-white">
+            <input
+              value={localSearch}
+              onChange={(e) => setLocalSearch(e.target.value)}
+              placeholder={searchPlaceholder}
+              autoFocus
+              autoComplete="new-password"
+              className="w-full px-3 py-2 border border-gray-200 rounded-lg text-xs outline-none focus:border-blue-500"
+            />
+          </div>
+
+          <div className="max-h-64 overflow-y-auto">
+            <button
+              type="button"
+              onClick={() => {
+                onChange('');
+                closeDropdown();
+              }}
+              className="w-full text-left px-3 py-2 text-xs hover:bg-gray-50 text-gray-500"
+            >
+              {placeholder}
+            </button>
+
+            {filteredOptions.map(option => (
+              <button
+                type="button"
+                key={option.value}
+                disabled={option.disabled}
+                onClick={() => {
+                  if (option.disabled) {
+                    return;
+                  }
+
+                  onChange(option.value);
+                  closeDropdown();
+                }}
+                className={`w-full text-left px-3 py-2 text-xs border-t border-gray-50 ${
+                  String(option.value) === String(value)
+                    ? 'bg-blue-600 text-white'
+                    : option.disabled
+                      ? 'text-gray-400 bg-gray-50 cursor-not-allowed'
+                      : 'hover:bg-blue-50 text-gray-700'
+                }`}
+              >
+                <span className="block font-semibold truncate">{option.label}</span>
+                {option.helper && (
+                  <span className="block text-[10px] opacity-70 truncate">{option.helper}</span>
+                )}
+              </button>
+            ))}
+
+            {filteredOptions.length === 0 && (
+              <div className="px-3 py-3 text-xs text-gray-400 text-center">
+                No matching results.
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+
 export default function PackagesView({
   packages,
   setPackages,
@@ -127,7 +254,7 @@ export default function PackagesView({
   const [currentPage, setCurrentPage] = useState(1);
   const [pageInput, setPageInput] = useState('');
 
-  const itemsPerPage = 1000;
+  const itemsPerPage = 100;
 
   const cleanText = (value: string | null | undefined) => {
     return value ? value.trim() : '';
@@ -314,6 +441,126 @@ export default function PackagesView({
     }
 
     return `${flight.airlineName || 'Unnamed airline'} from ${flight.originAirport || 'unknown origin'}`;
+  };
+
+
+  const getFlightById = (flightId: string | undefined | null) => {
+    if (!flightId) {
+      return undefined;
+    }
+
+    return flightOptions.find(item => String(item.id) === String(flightId));
+  };
+
+  const getHotelById = (hotelId: string | undefined | null) => {
+    if (!hotelId) {
+      return undefined;
+    }
+
+    return hotelOptions.find(item => String(item.id) === String(hotelId));
+  };
+
+  const inferDestinationId = (
+    destinationId?: string | null,
+    hotelId?: string | null,
+    flightId?: string | null
+  ) => {
+    const selectedFlight = getFlightById(flightId);
+    const selectedHotel = getHotelById(hotelId);
+
+    if (selectedFlight?.destinationId) {
+      return String(selectedFlight.destinationId);
+    }
+
+    if (selectedHotel?.destinationId) {
+      return String(selectedHotel.destinationId);
+    }
+
+    return destinationId ? String(destinationId) : '';
+  };
+
+  const getDestinationMismatchMessage = (
+    hotelId?: string | null,
+    flightId?: string | null
+  ) => {
+    const selectedFlight = getFlightById(flightId);
+    const selectedHotel = getHotelById(hotelId);
+
+    if (
+      selectedFlight?.destinationId &&
+      selectedHotel?.destinationId &&
+      String(selectedFlight.destinationId) !== String(selectedHotel.destinationId)
+    ) {
+      return 'Hotel and flight must belong to the same destination.';
+    }
+
+    return '';
+  };
+
+  const isPackageFlightCancelled = (pkg: Partial<VacationPackage>) => {
+    const selectedFlight = getFlightById(pkg.flightId);
+    return Boolean(selectedFlight?.isCancelled);
+  };
+
+  const getEffectivePackageStatus = (pkg: Partial<VacationPackage>) => {
+    if (isPackageFlightCancelled(pkg)) {
+      return 'Inactive';
+    }
+
+    return pkg.status === 'Active' ? 'Active' : 'Inactive';
+  };
+
+  const getEffectivePackageStatusReason = (pkg: Partial<VacationPackage>) => {
+    if (isPackageFlightCancelled(pkg)) {
+      return 'Inactive (Cancelled flight)';
+    }
+
+    return getEffectivePackageStatus(pkg);
+  };
+
+  const updateFormWithHotel = (hotelId: string) => {
+    setFormData(prev => {
+      const selectedHotel = getHotelById(hotelId);
+      const selectedFlight = getFlightById(prev.flightId);
+      const nextDestinationId = inferDestinationId(
+        selectedHotel?.destinationId || prev.destinationId,
+        hotelId,
+        prev.flightId
+      );
+      const forcedInactive = Boolean(selectedFlight?.isCancelled);
+
+      return {
+        ...prev,
+        hotelId,
+        destinationId: nextDestinationId,
+        status: forcedInactive ? 'Inactive' : prev.status
+      };
+    });
+  };
+
+  const updateFormWithFlight = (flightId: string) => {
+    setFormData(prev => {
+      const selectedFlight = getFlightById(flightId);
+      const nextDestinationId = inferDestinationId(
+        selectedFlight?.destinationId || prev.destinationId,
+        prev.hotelId,
+        flightId
+      );
+
+      return {
+        ...prev,
+        flightId,
+        destinationId: nextDestinationId,
+        status: selectedFlight?.isCancelled ? 'Inactive' : prev.status
+      };
+    });
+  };
+
+  const updateFormWithDestination = (destinationId: string) => {
+    setFormData(prev => ({
+      ...prev,
+      destinationId
+    }));
   };
 
   const showToast = (message: string, type: 'success' | 'error' | 'info' = 'info') => {
@@ -537,6 +784,14 @@ export default function PackagesView({
   };
 
   const buildPackageBody = () => {
+    const destinationId = inferDestinationId(
+      formData.destinationId,
+      formData.hotelId,
+      formData.flightId
+    );
+    const selectedFlight = getFlightById(formData.flightId);
+    const canBeActive = formData.status === 'Active' && !selectedFlight?.isCancelled;
+
     return {
       packageName: cleanText(formData.packageName || formData.name),
       startDate: formData.startDate || null,
@@ -544,9 +799,9 @@ export default function PackagesView({
       pricePerPerson: formData.price ?? null,
       hotelId: formData.hotelId || null,
       flightId: formData.flightId || null,
-      destinationId: formData.destinationId || null,
+      destinationId: destinationId || null,
       description: cleanText(formData.description) || null,
-      isActive: formData.status === 'Active'
+      isActive: canBeActive
     };
   };
 
@@ -574,15 +829,41 @@ export default function PackagesView({
   };
 
   const validateForm = (mode: 'add' | 'update') => {
-    if (
-      !cleanText(formData.packageName || formData.name) ||
-      !formData.destinationId ||
-      !formData.startDate ||
-      !formData.endDate ||
-      formData.price === undefined
-    ) {
-      resetListView();
-      showToast('Missing required fields: package name, destination, dates and price.', 'error');
+    if (!cleanText(formData.packageName || formData.name)) {
+      showToast('Package name is required.', 'error');
+      return false;
+    }
+
+    const inferredDestinationId = inferDestinationId(
+      formData.destinationId,
+      formData.hotelId,
+      formData.flightId
+    );
+
+    if (!inferredDestinationId) {
+      showToast('Destination is required. Choose a destination, hotel, or flight.', 'error');
+      return false;
+    }
+
+    const mismatchMessage = getDestinationMismatchMessage(formData.hotelId, formData.flightId);
+
+    if (mismatchMessage) {
+      showToast(mismatchMessage, 'error');
+      return false;
+    }
+
+    if (!formData.startDate) {
+      showToast('Start date is required.', 'error');
+      return false;
+    }
+
+    if (!formData.endDate) {
+      showToast('End date is required.', 'error');
+      return false;
+    }
+
+    if (formData.price === undefined) {
+      showToast('Price per person is required.', 'error');
       return false;
     }
 
@@ -591,8 +872,16 @@ export default function PackagesView({
       return false;
     }
 
+    if (formData.flightId) {
+      const selectedFlight = flightOptions.find(flight => String(flight.id) === String(formData.flightId));
+
+      if (selectedFlight?.isCancelled && formData.status === 'Active') {
+        showToast('Selected flight is cancelled. This package cannot be active.', 'error');
+        return false;
+      }
+    }
+
     if (isDuplicatePackageName(mode)) {
-      resetListView();
       showToast('This package name already exists. Please use a different package name.', 'error');
       return false;
     }
@@ -674,7 +963,7 @@ export default function PackagesView({
       endDate: formatDate(pkg.endDate),
       hotelId: pkg.hotelId || '',
       flightId: pkg.flightId || '',
-      status: pkg.status === 'Inactive' ? 'Inactive' : 'Active'
+      status: getEffectivePackageStatus(pkg)
     });
 
     showToast(`Loaded ${packageName} for update.`, 'info');
@@ -748,70 +1037,147 @@ export default function PackagesView({
     }
   };
 
+  const buildInactivePackageBody = (pkg: VacationPackage) => {
+    return {
+      packageName: cleanText(pkg.packageName || pkg.name),
+      startDate: formatDate(pkg.startDate) || null,
+      endDate: formatDate(pkg.endDate) || null,
+      pricePerPerson: pkg.price ?? null,
+      hotelId: pkg.hotelId || null,
+      flightId: pkg.flightId || null,
+      destinationId: inferDestinationId(pkg.destinationId, pkg.hotelId, pkg.flightId) || null,
+      description: cleanText(pkg.description) || null,
+      isActive: false
+    };
+  };
+
   const handleDelete = async () => {
     if (!selectedId) {
-      showToast('Select a package card before deleting.', 'info');
+      showToast('Select a package card before setting it inactive.', 'info');
       return;
     }
 
-    const packageToDelete = packages.find(pkg => pkg.id === selectedId);
+    const packageToDeactivate = packages.find(pkg => String(pkg.id) === String(selectedId));
+
+    if (!packageToDeactivate) {
+      showToast('Selected package was not found.', 'error');
+      return;
+    }
+
+    if (packageToDeactivate.status === 'Inactive') {
+      showToast('This package is already inactive.', 'info');
+      return;
+    }
 
     try {
       setIsSaving(true);
 
       const response = await fetch(`http://localhost:5000/api/vacationpackages/${selectedId}`, {
-        method: 'DELETE'
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(buildInactivePackageBody(packageToDeactivate))
       });
 
       if (!response.ok) {
         throw new Error(await getResponseErrorMessage(response));
       }
 
-      setPackages(prev => prev.filter(pkg => pkg.id !== selectedId));
-      clearForm();
+      const updatedDbPackage: DbPackage = await response.json();
+      const inactivePackage = mapDbPackageToFrontend(updatedDbPackage);
 
-      showToast(`Package ${packageToDelete?.packageName || packageToDelete?.name || ''} deleted successfully.`, 'success');
+      setPackages(prev =>
+        prev.map(pkg =>
+          String(pkg.id) === String(selectedId) ? inactivePackage : pkg
+        )
+      );
+
+      setSelectedId(inactivePackage.id);
+      setFormData(inactivePackage);
+
+      showToast(
+        `Package ${inactivePackage.packageName || inactivePackage.name || ''} was not deleted. It was marked as inactive.`,
+        'success'
+      );
     } catch (error) {
-      console.error('Error deleting package:', error);
-      showToast(error instanceof Error ? error.message : 'Failed to delete package.', 'error');
+      console.error('Error setting package inactive:', error);
+      showToast(error instanceof Error ? error.message : 'Failed to set package inactive.', 'error');
     } finally {
       setIsSaving(false);
     }
   };
 
-  const handleRefresh = async () => {
-    await loadDestinationsFromDatabase();
-    await loadHotelsFromDatabase();
-    await loadFlightsFromDatabase();
-    await loadPackagesFromDatabase(true);
-  };
-
   const visiblePackages = hasLoadedFromDb ? packages : [];
 
   const uniqueDestinations = useMemo(() => {
-    const destinationIds = visiblePackages
-      .map(pkg => pkg.destinationId)
-      .filter(Boolean);
-
-    const uniqueIds = Array.from(new Set(destinationIds));
-
-    return uniqueIds
-      .map(id => ({
-        id: String(id),
-        label: getDestinationLabel(String(id))
+    return destinationOptions
+      .map(destination => ({
+        id: String(destination.id),
+        label: `${destination.city}, ${destination.country}`
       }))
       .sort((a, b) => a.label.localeCompare(b.label));
-  }, [visiblePackages, destinationOptions]);
+  }, [destinationOptions]);
+
+  const activeFlightOptions = useMemo(() => {
+    const selectedFlightId = String(formData.flightId || '');
+
+    return flightOptions.filter(flight => {
+      const isSelected = selectedFlightId && String(flight.id) === selectedFlightId;
+
+      return !flight.isCancelled || Boolean(isSelected);
+    });
+  }, [flightOptions, formData.flightId]);
+
+  const destinationSelectOptions = useMemo<SelectOption[]>(() => {
+    return destinationOptions
+      .map(destination => ({
+        value: String(destination.id),
+        label: `${destination.city}, ${destination.country}`,
+        helper: `Destination ID: ${destination.id}`
+      }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+  }, [destinationOptions]);
+
+  const hotelSelectOptions = useMemo<SelectOption[]>(() => {
+    return hotelOptions
+      .map(hotel => ({
+        value: String(hotel.id),
+        label: hotel.name || 'Unnamed hotel',
+        helper: getDestinationLabel(hotel.destinationId)
+      }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+  }, [hotelOptions, destinationOptions]);
+
+  const flightSelectOptions = useMemo<SelectOption[]>(() => {
+    return activeFlightOptions
+      .map(flight => ({
+        value: String(flight.id),
+        label: `${flight.airlineName || 'Unnamed airline'} from ${flight.originAirport || 'unknown origin'}`,
+        helper: `${getDestinationLabel(flight.destinationId)}${flight.isCancelled ? ' • Cancelled - not available for new packages' : ''}`,
+        disabled: Boolean(flight.isCancelled)
+      }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+  }, [activeFlightOptions, destinationOptions]);
+
+  const destinationFilterOptions = useMemo<SelectOption[]>(() => {
+    return uniqueDestinations.map(destination => ({
+      value: destination.id,
+      label: destination.label
+    }));
+  }, [uniqueDestinations]);
 
   const processedPackages = useMemo(() => {
     const searchVal = searchQuery.toLowerCase().trim();
 
     const withRows = visiblePackages.map((pkg, index) => {
       const packageName = pkg.packageName || pkg.name || '';
-      const destinationLabel = getDestinationLabel(pkg.destinationId);
+      const effectiveDestinationId = inferDestinationId(pkg.destinationId, pkg.hotelId, pkg.flightId);
+      const destinationLabel = getDestinationLabel(effectiveDestinationId);
       const hotelLabel = getHotelLabel(pkg.hotelId);
       const flightLabel = getFlightLabel(pkg.flightId);
-      const status = pkg.status === 'Inactive' ? 'Inactive' : 'Active';
+      const status = getEffectivePackageStatus(pkg);
+      const statusReason = getEffectivePackageStatusReason(pkg);
 
       return {
         pkg,
@@ -820,7 +1186,9 @@ export default function PackagesView({
         destinationLabel,
         hotelLabel,
         flightLabel,
-        status
+        status,
+        statusReason,
+        effectiveDestinationId
       };
     });
 
@@ -847,7 +1215,7 @@ export default function PackagesView({
 
       const matchesDestination =
         destinationFilter === 'All' ||
-        String(pkg.destinationId || '') === destinationFilter;
+        String(item.effectiveDestinationId || '') === destinationFilter;
 
       const matchesStatus =
         statusFilter === 'All' ||
@@ -916,7 +1284,7 @@ export default function PackagesView({
   const currentPackages = processedPackages.slice(indexOfFirstPackage, indexOfLastPackage);
 
   const totalPackages = visiblePackages.length;
-  const activePackages = visiblePackages.filter(pkg => pkg.status !== 'Inactive').length;
+  const activePackages = visiblePackages.filter(pkg => getEffectivePackageStatus(pkg) === 'Active').length;
   const inactivePackages = totalPackages - activePackages;
   const averagePrice =
     totalPackages === 0
@@ -1099,19 +1467,13 @@ export default function PackagesView({
             <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1">
               Destination
             </label>
-            <select
-              name="destinationId"
-              value={formData.destinationId || ''}
-              onChange={handleInputChange}
-              className="w-full px-3 py-2 border border-gray-200 rounded-lg text-xs font-medium text-gray-700 bg-white focus:border-blue-500 outline-none"
-            >
-              <option value="">Select destination</option>
-              {destinationOptions.map(destination => (
-                <option key={destination.id} value={destination.id}>
-                  {destination.city}, {destination.country}
-                </option>
-              ))}
-            </select>
+            <SearchableSelect
+                value={String(formData.destinationId || '')}
+                onChange={updateFormWithDestination}
+                options={destinationSelectOptions}
+                placeholder="Select destination"
+                searchPlaceholder="Search destination..."
+              />
           </div>
 
           <div className="grid grid-cols-2 gap-3">
@@ -1179,38 +1541,26 @@ export default function PackagesView({
               <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1">
                 Hotel
               </label>
-              <select
-                name="hotelId"
-                value={formData.hotelId || ''}
-                onChange={handleInputChange}
-                className="w-full px-3 py-2 border border-gray-200 rounded-lg text-xs font-medium text-gray-700 bg-white focus:border-blue-500 outline-none"
-              >
-                <option value="">Select hotel</option>
-                {hotelOptions.map(hotel => (
-                  <option key={hotel.id} value={hotel.id}>
-                    {hotel.name}
-                  </option>
-                ))}
-              </select>
+              <SearchableSelect
+                  value={String(formData.hotelId || '')}
+                  onChange={updateFormWithHotel}
+                  options={hotelSelectOptions}
+                  placeholder="Select hotel"
+                  searchPlaceholder="Search hotel..."
+                />
             </div>
 
             <div>
               <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1">
                 Flight
               </label>
-              <select
-                name="flightId"
-                value={formData.flightId || ''}
-                onChange={handleInputChange}
-                className="w-full px-3 py-2 border border-gray-200 rounded-lg text-xs font-medium text-gray-700 bg-white focus:border-blue-500 outline-none"
-              >
-                <option value="">Select flight</option>
-                {flightOptions.map(flight => (
-                  <option key={flight.id} value={flight.id}>
-                    {flight.airlineName} - {flight.originAirport}
-                  </option>
-                ))}
-              </select>
+              <SearchableSelect
+                  value={String(formData.flightId || '')}
+                  onChange={updateFormWithFlight}
+                  options={flightSelectOptions}
+                  placeholder="Select flight"
+                  searchPlaceholder="Search flight..."
+                />
             </div>
           </div>
 
@@ -1274,27 +1624,15 @@ export default function PackagesView({
         <div className="lg:col-span-8 space-y-4">
           <div className="bg-white p-4 rounded-xl border border-gray-100 shadow-xs flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                onClick={handleRefresh}
-                disabled={isSaving}
-                className="px-3 py-1.5 border border-gray-200 text-gray-700 text-xs font-semibold rounded-lg hover:bg-gray-50 flex items-center space-x-1.5 cursor-pointer disabled:opacity-50"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>Refresh DB</span>
-              </button>
-
-              <select
-                value={destinationFilter}
-                onChange={(e) => handleDestinationFilterChange(e.target.value)}
-                className="px-3 py-1.5 border border-gray-200 text-gray-700 text-xs font-semibold rounded-lg bg-white outline-none cursor-pointer"
-              >
-                <option value="All">All Destinations</option>
-                {uniqueDestinations.map(destination => (
-                  <option key={destination.id} value={destination.id}>
-                    {destination.label}
-                  </option>
-                ))}
-              </select>
+              <div className="w-64">
+                <SearchableSelect
+                  value={destinationFilter === 'All' ? '' : destinationFilter}
+                  onChange={(value) => handleDestinationFilterChange(value || 'All')}
+                  options={destinationFilterOptions}
+                  placeholder="All Destinations"
+                  searchPlaceholder="Search destination filter..."
+                />
+              </div>
 
               <select
                 value={statusFilter}
@@ -1349,7 +1687,7 @@ export default function PackagesView({
               }`}
             >
               <Trash2 className="w-3.5 h-3.5" />
-              <span>Delete Selected</span>
+              <span>Set Inactive</span>
             </button>
           </div>
 
@@ -1357,6 +1695,10 @@ export default function PackagesView({
             <span className="font-semibold text-xs text-gray-700">
               Available Packages ({processedPackages.length})
             </span>
+
+            <div className="text-[11px] text-gray-500 font-medium">
+              100 cards per page
+            </div>
 
             <div className="text-[11px] text-gray-500 font-medium">
               Showing {processedPackages.length === 0 ? 0 : indexOfFirstPackage + 1} - {Math.min(indexOfLastPackage, processedPackages.length)} of {processedPackages.length}
@@ -1440,7 +1782,7 @@ export default function PackagesView({
                         )}
                         <span className="font-bold text-gray-400">Status:</span>
                         <span className={`font-bold uppercase ${status === 'Active' ? 'text-green-600' : 'text-red-500'}`}>
-                          {status}
+                          {item.statusReason}
                         </span>
                       </div>
                     </div>

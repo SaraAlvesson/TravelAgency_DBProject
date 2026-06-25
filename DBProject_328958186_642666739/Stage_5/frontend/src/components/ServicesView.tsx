@@ -3,7 +3,7 @@ import {
   Sparkles,
   Search,
   Plus,
-  RefreshCw,
+  Trash2,
   Gem
 } from 'lucide-react';
 import { Service } from '../types';
@@ -42,6 +42,10 @@ export default function ServicesView({ services, setServices }: ServicesViewProp
   const [toastType, setToastType] = useState<'success' | 'error' | 'info'>('info');
   const [actionLoading, setActionLoading] = useState<ActionLoading>(null);
   const [hasLoadedFromDb, setHasLoadedFromDb] = useState(false);
+
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageInput, setPageInput] = useState('');
+  const itemsPerPage = 100;
 
   const cleanText = (value: string | null | undefined) => {
     return value ? value.trim() : '';
@@ -158,6 +162,8 @@ export default function ServicesView({ services, setServices }: ServicesViewProp
   const clearFilters = () => {
     setSearchQuery('');
     setPremiumFilter('All');
+    setCurrentPage(1);
+    setPageInput('');
     showToast('Filters cleared.', 'info');
   };
 
@@ -182,7 +188,7 @@ export default function ServicesView({ services, setServices }: ServicesViewProp
       return false;
     }
 
-    if (formData.price === undefined || Number(formData.price) < 0) {
+    if (formData.price !== undefined && Number(formData.price) < 0) {
       showToast('Service price cannot be negative.', 'error');
       return false;
     }
@@ -293,7 +299,7 @@ export default function ServicesView({ services, setServices }: ServicesViewProp
 
   const handleAdd = async () => {
     if (selectedId) {
-      showToast('You are editing an existing service. Click Reset before adding a new one.', 'info');
+      showToast('You are editing an existing service. Click Add New Service before adding a new one.', 'info');
       return;
     }
 
@@ -358,7 +364,7 @@ export default function ServicesView({ services, setServices }: ServicesViewProp
       isPremium: Boolean(service.isPremium)
     });
 
-    showToast(`Service "${serviceName || service.id}" loaded for editing.`, 'info');
+    showToast(`Service "${serviceName || 'selected'}" loaded for editing.`, 'info');
   };
 
   const handleUpdate = async () => {
@@ -441,7 +447,7 @@ export default function ServicesView({ services, setServices }: ServicesViewProp
       setServices(prev => prev.filter(service => String(service.id) !== String(selectedId)));
       clearForm();
 
-      showToast(`Service ${selectedId} deleted successfully.`, 'success');
+      showToast('Selected service deleted successfully.', 'success');
     } catch (error) {
       console.error('Error deleting service:', error);
 
@@ -455,10 +461,6 @@ export default function ServicesView({ services, setServices }: ServicesViewProp
     }
   };
 
-  const handleRefresh = async () => {
-    await loadServicesFromDatabase(true);
-  };
-
   const visibleServices = hasLoadedFromDb ? services : [];
 
   const filteredServices = useMemo(() => {
@@ -470,7 +472,6 @@ export default function ServicesView({ services, setServices }: ServicesViewProp
       const premiumText = service.isPremium ? 'premium' : 'regular';
 
       const searchableText = [
-        service.id,
         serviceName,
         description,
         service.price,
@@ -492,6 +493,66 @@ export default function ServicesView({ services, setServices }: ServicesViewProp
 
   const premiumCount = visibleServices.filter(service => service.isPremium).length;
   const regularCount = visibleServices.filter(service => !service.isPremium).length;
+  const pricedServices = visibleServices.filter(service => service.price !== undefined && service.price !== null);
+  const averagePrice = pricedServices.length === 0
+    ? 0
+    : pricedServices.reduce((sum, service) => sum + Number(service.price || 0), 0) / pricedServices.length;
+
+  const totalPages = Math.ceil(filteredServices.length / itemsPerPage) || 1;
+  const safeCurrentPage = Math.min(currentPage, totalPages);
+  const indexOfLastService = safeCurrentPage * itemsPerPage;
+  const indexOfFirstService = indexOfLastService - itemsPerPage;
+  const currentServices = filteredServices.slice(indexOfFirstService, indexOfLastService);
+
+  const handleSearchChange = (value: string) => {
+    setSearchQuery(value);
+    setCurrentPage(1);
+    setPageInput('');
+  };
+
+  const handlePremiumFilterChange = (value: 'All' | 'Premium' | 'Regular') => {
+    setPremiumFilter(value);
+    setCurrentPage(1);
+    setPageInput('');
+  };
+
+  const goToPage = () => {
+    const wantedPage = Number(pageInput);
+
+    if (!wantedPage || wantedPage < 1 || wantedPage > totalPages) {
+      showToast(`Page must be between 1 and ${totalPages}.`, 'error');
+      return;
+    }
+
+    setCurrentPage(wantedPage);
+  };
+
+  const highlightSearch = (value: string | number | undefined | null) => {
+    const text = value === null || value === undefined || value === '' ? 'Not filled' : String(value);
+
+    if (!searchQuery.trim()) {
+      return text;
+    }
+
+    const search = searchQuery.trim();
+    const lowerText = text.toLowerCase();
+    const lowerSearch = search.toLowerCase();
+    const index = lowerText.indexOf(lowerSearch);
+
+    if (index === -1) {
+      return text;
+    }
+
+    return (
+      <>
+        {text.substring(0, index)}
+        <mark className="bg-yellow-200 px-0.5 rounded">
+          {text.substring(index, index + search.length)}
+        </mark>
+        {text.substring(index + search.length)}
+      </>
+    );
+  };
 
   return (
     <div className="space-y-6">
@@ -522,10 +583,32 @@ export default function ServicesView({ services, setServices }: ServicesViewProp
             id="service-search-box"
             placeholder="Search service amenities..."
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            onChange={(e) => handleSearchChange(e.target.value)}
             autoComplete="new-password"
             className="pl-8 pr-3 py-1.5 w-full bg-white border border-gray-200 rounded-xl text-xs font-medium focus:ring-1 focus:ring-blue-500 outline-none"
           />
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <div className="bg-white rounded-xl border border-gray-100 p-4 shadow-xs">
+          <div className="text-[10px] text-gray-400 font-bold uppercase">Total Services</div>
+          <div className="text-xl font-bold text-gray-900 mt-1">{visibleServices.length}</div>
+        </div>
+
+        <div className="bg-white rounded-xl border border-gray-100 p-4 shadow-xs">
+          <div className="text-[10px] text-gray-400 font-bold uppercase">Premium</div>
+          <div className="text-xl font-bold text-gray-900 mt-1">{premiumCount}</div>
+        </div>
+
+        <div className="bg-white rounded-xl border border-gray-100 p-4 shadow-xs">
+          <div className="text-[10px] text-gray-400 font-bold uppercase">Regular</div>
+          <div className="text-xl font-bold text-gray-900 mt-1">{regularCount}</div>
+        </div>
+
+        <div className="bg-white rounded-xl border border-gray-100 p-4 shadow-xs">
+          <div className="text-[10px] text-gray-400 font-bold uppercase">Avg Price</div>
+          <div className="text-xl font-bold text-gray-900 mt-1">${averagePrice.toFixed(2)}</div>
         </div>
       </div>
 
@@ -538,7 +621,7 @@ export default function ServicesView({ services, setServices }: ServicesViewProp
             </span>
 
             <button onClick={clearForm} className="text-[10px] text-blue-600 hover:underline font-bold uppercase cursor-pointer">
-              Reset
+              Add New Service
             </button>
           </div>
 
@@ -550,7 +633,7 @@ export default function ServicesView({ services, setServices }: ServicesViewProp
 
           {selectedId && (
             <div className="text-[11px] bg-blue-50 border border-blue-100 text-blue-700 rounded-lg px-3 py-2 font-semibold">
-              Update mode. Click the same card again or Reset to cancel selection.
+              Update mode. Click the same card again or Add New Service to cancel selection.
             </div>
           )}
 
@@ -571,7 +654,7 @@ export default function ServicesView({ services, setServices }: ServicesViewProp
 
           <div>
             <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1">
-              Auxiliary Unit Price ($)
+              Service Price ($)
             </label>
 
             <input
@@ -610,7 +693,7 @@ export default function ServicesView({ services, setServices }: ServicesViewProp
             />
 
             <label htmlFor="isPremiumService" className="text-xs font-semibold text-gray-700 cursor-pointer select-none">
-              Premium Service Tier
+              Premium Service
             </label>
           </div>
 
@@ -635,18 +718,6 @@ export default function ServicesView({ services, setServices }: ServicesViewProp
             >
               {actionLoading === 'update' ? 'Updating...' : 'Update Service'}
             </button>
-
-            <button
-              disabled={!selectedId || actionLoading !== null}
-              onClick={handleDelete}
-              className={`w-full border text-center rounded-lg py-2 text-xs font-bold transition cursor-pointer ${
-                selectedId
-                  ? 'border-red-200 bg-red-50 text-red-600 hover:bg-red-100'
-                  : 'border-gray-100 bg-gray-50 text-gray-400 cursor-not-allowed'
-              }`}
-            >
-              {actionLoading === 'delete' ? 'Deleting...' : 'Delete Service'}
-            </button>
           </div>
         </div>
 
@@ -664,7 +735,7 @@ export default function ServicesView({ services, setServices }: ServicesViewProp
             <div className="flex items-center gap-2">
               <select
                 value={premiumFilter}
-                onChange={(e) => setPremiumFilter(e.target.value as 'All' | 'Premium' | 'Regular')}
+                onChange={(e) => handlePremiumFilterChange(e.target.value as 'All' | 'Premium' | 'Regular')}
                 className="px-3 py-1.5 border border-gray-200 rounded-lg text-xs font-semibold bg-white text-gray-600 outline-none cursor-pointer"
               >
                 <option value="All">All Services</option>
@@ -680,12 +751,16 @@ export default function ServicesView({ services, setServices }: ServicesViewProp
               </button>
 
               <button
-                onClick={handleRefresh}
-                disabled={actionLoading !== null}
-                className="p-1 px-2.5 border border-gray-200 rounded-lg text-xs font-semibold hover:bg-gray-50 transition cursor-pointer flex items-center space-x-1 disabled:opacity-50"
+                disabled={!selectedId || actionLoading !== null}
+                onClick={handleDelete}
+                className={`px-3 py-1.5 text-xs font-semibold rounded-lg flex items-center space-x-1 border transition ${
+                  selectedId
+                    ? 'bg-red-50 text-red-700 border-red-200 hover:bg-red-100 cursor-pointer'
+                    : 'bg-gray-50 text-gray-400 border-gray-100 cursor-not-allowed'
+                }`}
               >
-                <RefreshCw className="w-3 h-3" />
-                <span>{actionLoading === 'refresh' ? 'Refreshing...' : 'Refresh DB'}</span>
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>{actionLoading === 'delete' ? 'Deleting...' : 'Delete Selected'}</span>
               </button>
             </div>
           </div>
@@ -698,7 +773,7 @@ export default function ServicesView({ services, setServices }: ServicesViewProp
 
           {hasLoadedFromDb && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {filteredServices.map(service => {
+              {currentServices.map(service => {
                 const isSelected = selectedId === service.id;
                 const serviceName = service.serviceName || service.name || 'Unnamed service';
 
@@ -714,10 +789,6 @@ export default function ServicesView({ services, setServices }: ServicesViewProp
                       <div className="flex justify-between items-start">
                         <div>
                           <div className="flex items-center space-x-1.5">
-                            <span className="text-[9px] uppercase font-bold tracking-wider text-blue-600 font-mono">
-                              SRV-{service.id}
-                            </span>
-
                             {service.isPremium && (
                               <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[8px] font-extrabold uppercase tracking-wide bg-amber-100 text-amber-800 border border-amber-200">
                                 Premium
@@ -726,7 +797,7 @@ export default function ServicesView({ services, setServices }: ServicesViewProp
                           </div>
 
                           <h3 className="font-display font-bold text-gray-900 text-sm mt-0.5">
-                            {serviceName}
+                            {highlightSearch(serviceName)}
                           </h3>
                         </div>
 
@@ -736,20 +807,20 @@ export default function ServicesView({ services, setServices }: ServicesViewProp
                       </div>
 
                       <p className="text-gray-500 text-xs mt-2 leading-relaxed font-normal min-h-[40px]">
-                        {service.description || 'No description filled.'}
+                        {highlightSearch(service.description || 'No description filled.')}
                       </p>
                     </div>
 
                     <div className="mt-5 pt-3 border-t border-gray-50 flex items-center justify-between">
                       <div>
                         <span className="text-[10px] text-gray-400 font-bold block uppercase tracking-wider">
-                          Aux Price
+                          Service Price
                         </span>
 
                         <span className="text-lg font-extrabold text-blue-600">
-                          {service.price === undefined || service.price === null
+                          {highlightSearch(service.price === undefined || service.price === null
                             ? 'Not filled'
-                            : `$${Number(service.price).toFixed(2)}`}
+                            : `$${Number(service.price).toFixed(2)}`)}
                         </span>
                       </div>
 
@@ -772,6 +843,57 @@ export default function ServicesView({ services, setServices }: ServicesViewProp
                   No services found.
                 </div>
               )}
+            </div>
+          )}
+
+          {hasLoadedFromDb && filteredServices.length > 0 && (
+            <div className="bg-white rounded-xl border border-gray-100 shadow-xs p-4 flex flex-wrap items-center justify-between gap-3 text-[11px] text-gray-500 font-medium">
+              <span>
+                Showing {indexOfFirstService + 1} - {Math.min(indexOfLastService, filteredServices.length)} of {filteredServices.length} services
+              </span>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="px-3 py-1 border border-gray-200 rounded-md bg-gray-50">
+                  {itemsPerPage} cards per page
+                </span>
+
+                <button
+                  disabled={safeCurrentPage === 1}
+                  onClick={() => setCurrentPage(page => Math.max(1, page - 1))}
+                  className="px-2.5 py-1 border border-gray-200 rounded-md hover:bg-gray-50 transition cursor-pointer disabled:opacity-40"
+                >
+                  Prev
+                </button>
+
+                <span className="px-3 py-1 border border-gray-200 rounded-md bg-gray-50">
+                  Page {safeCurrentPage} / {totalPages}
+                </span>
+
+                <button
+                  disabled={safeCurrentPage === totalPages}
+                  onClick={() => setCurrentPage(page => Math.min(totalPages, page + 1))}
+                  className="px-2.5 py-1 border border-gray-200 rounded-md hover:bg-gray-50 transition cursor-pointer disabled:opacity-40"
+                >
+                  Next
+                </button>
+
+                <input
+                  type="number"
+                  min="1"
+                  max={totalPages}
+                  value={pageInput}
+                  onChange={(e) => setPageInput(e.target.value)}
+                  placeholder="Page"
+                  className="w-20 px-2 py-1 border border-gray-200 rounded-md outline-none text-xs"
+                />
+
+                <button
+                  onClick={goToPage}
+                  className="px-3 py-1 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition cursor-pointer"
+                >
+                  Go
+                </button>
+              </div>
             </div>
           )}
         </div>

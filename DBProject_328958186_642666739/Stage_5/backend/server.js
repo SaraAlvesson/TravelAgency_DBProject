@@ -292,8 +292,8 @@ const tableConfigs = [
     required: [
       "amount",
       "payment_date",
-      "payment_method",
       "payment_status",
+      "booking_id",
     ],
     aliases: {
       payment_id: ["paymentId", "id"],
@@ -350,7 +350,7 @@ const tableConfigs = [
       "service_price",
       "is_premium",
     ],
-    required: ["service_name", "service_price"],
+    required: ["service_name"],
     aliases: {
       service_id: ["serviceId", "id"],
       service_name: ["serviceName", "name"],
@@ -646,11 +646,21 @@ function registerCrudRoutes(config) {
           });
         }
 
-        const setClause = updateFields
+        const fieldsToUpdate = [...updateFields];
+
+        if (
+          config.table === "bookings" &&
+          !fieldsToUpdate.includes("last_modified_at")
+        ) {
+          fieldsToUpdate.push("last_modified_at");
+          data.last_modified_at = new Date();
+        }
+
+        const setClause = fieldsToUpdate
           .map((field, index) => `${field} = $${index + 1}`)
           .join(", ");
 
-        const updateValues = updateFields.map((field) => data[field]);
+        const updateValues = fieldsToUpdate.map((field) => data[field]);
         const pkValues = getPrimaryKeyValues(req, config);
 
         const whereClause = getWhereClause(config, updateValues.length + 1);
@@ -757,115 +767,626 @@ app.get("/api/views/hotel-services", async (req, res) => {
   }
 });
 
-// Reports & Actions - שלב ה
-const reportActions = {
-  "bookings-roster": {
-    title: "Bookings with Customer and Package Details",
-    type: "query",
-    sql: `
-      SELECT
-        b.booking_id,
-        c.first_name || ' ' || c.last_name AS customer_name,
-        c.email AS customer_email,
-        vp.package_name,
-        a.first_name || ' ' || a.last_name AS agent_name,
-        b.status,
-        b.travelers_count,
-        b.booking_date,
-        b.entry_date,
-        b.end_date
-      FROM bookings b
-      LEFT JOIN customers c ON b.customer_id = c.customer_id
-      LEFT JOIN vacationpackages vp ON b.package_id = vp.package_id
-      LEFT JOIN agents a ON b.agent_id = a.agent_id
-      ORDER BY b.booking_id
-    `,
-  },
-  "hotels-above-average": {
-    title: "Hotels Above Average Price",
-    type: "query",
-    sql: `
-      SELECT
-        h.hotel_name,
-        d.country,
-        d.city,
-        h.rating,
-        h.price_per_night,
-        avg_table.average_price
+// Reports & Actions - Stage 5
+// The GUI does not accept manual SQL from the user.
+// Each button runs one prepared project action from Stage 2 / Stage 4.
+
+function pickParam(params, names, fallback = null) {
+  if (!params || typeof params !== "object") return fallback;
+
+  for (const name of names) {
+    if (params[name] !== undefined && params[name] !== null && params[name] !== "") {
+      return params[name];
+    }
+  }
+
+  return fallback;
+}
+
+async function findHotelWithAvailableRooms(startDate, endDate) {
+  const candidates = await pool.query(`
+    SELECT
+      h.hotel_id,
+      h.hotel_name,
+      COUNT(r.room_id) AS rooms_count
+    FROM hotels h
+    JOIN rooms r ON r.hotel_id = h.hotel_id
+    GROUP BY h.hotel_id, h.hotel_name
+    ORDER BY CASE WHEN LOWER(h.hotel_name) = LOWER('Skyline Plaza') THEN 0 ELSE 1 END,
+             rooms_count DESC,
+             h.hotel_name,
+             h.hotel_id
+    LIMIT 30
+  `);
+
+  for (const hotel of candidates.rows) {
+    const client = await pool.connect();
+
+    try {
+      await client.query("BEGIN");
+      await client.query(
+        "SELECT Check_Available_Rooms_For_Date($1::INT, $2::DATE, $3::DATE)",
+        [hotel.hotel_id, startDate, endDate]
+      );
+
+      const roomsResult = await client.query("FETCH ALL FROM rooms_avail_cursor");
+      await client.query("COMMIT");
+
+      if (roomsResult.rows.length > 0) {
+        return {
+          hotel,
+          roomsResult,
+        };
+      }
+    } catch (error) {
+      try {
+        await client.query("ROLLBACK");
+      } catch (rollbackError) {
+        console.error("Rollback failed while searching for default hotel:", rollbackError);
+      }
+    } finally {
+      client.release();
+    }
+  }
+
+  return null;
+}
+
+
+function parsePositiveInteger(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const text = String(value).trim();
+  return /^\d+$/.test(text) ? Number(text) : null;
+}
+
+async function runCheckAvailableRoomsFunction(params = {}) {
+  const requestedHotelId = parsePositiveInteger(pickParam(params, ["hotelId", "hotel_id"], null));
+  const requestedHotelName = String(pickParam(params, ["hotelName", "hotel_name"], "")).trim();
+  const startDate = pickParam(params, ["startDate", "start_date"], "2026-09-15");
+  const endDate = pickParam(params, ["endDate", "end_date"], "2026-09-22");
+
+  if (!startDate || !endDate) {
+    return {
+      rows: [],
+      rowCount: 0,
+      message: "Start date and end date are required.",
+    };
+  }
+
+  if (String(startDate) >= String(endDate)) {
+    return {
+      rows: [],
+      rowCount: 0,
+      message: "End date must be after start date.",
+    };
+  }
+
+  let hotelResult;
+  let autoSelected = false;
+
+  if (requestedHotelName) {
+    hotelResult = await pool.query(
+      `
+      SELECT h.hotel_id, h.hotel_name
       FROM hotels h
-      LEFT JOIN destinations d ON h.destination_id = d.destination_id
-      CROSS JOIN (
-        SELECT AVG(price_per_night) AS average_price
-        FROM hotels
-      ) avg_table
-      WHERE h.price_per_night > avg_table.average_price
-      ORDER BY h.price_per_night DESC
-    `,
-  },
-  "agent-commissions": {
-    title: "Agent Commission Summary",
-    type: "query",
-    sql: `
+      JOIN rooms r ON r.hotel_id = h.hotel_id
+      WHERE LOWER(h.hotel_name) = LOWER($1)
+      GROUP BY h.hotel_id, h.hotel_name
+      ORDER BY COUNT(r.room_id) DESC, h.hotel_id
+      LIMIT 1
+      `,
+      [requestedHotelName]
+    );
+  }
+
+  if ((!hotelResult || hotelResult.rows.length === 0) && requestedHotelId) {
+    hotelResult = await pool.query(
+      `
+      SELECT h.hotel_id, h.hotel_name
+      FROM hotels h
+      JOIN rooms r ON r.hotel_id = h.hotel_id
+      WHERE h.hotel_id = $1
+      GROUP BY h.hotel_id, h.hotel_name
+      LIMIT 1
+      `,
+      [requestedHotelId]
+    );
+  }
+
+  if (!hotelResult || hotelResult.rows.length === 0) {
+    const autoResult = await findHotelWithAvailableRooms(startDate, endDate);
+
+    if (autoResult) {
+      const rows = autoResult.roomsResult.rows.map((row) => ({
+        hotel_name: autoResult.hotel.hotel_name,
+        ...row,
+      }));
+
+      return {
+        rows,
+        rowCount: rows.length,
+        message: `Default hotel selected: ${autoResult.hotel.hotel_name}. Dates: ${startDate} to ${endDate}.`,
+      };
+    }
+
+    autoSelected = true;
+    hotelResult = await pool.query(`
+      SELECT h.hotel_id, h.hotel_name
+      FROM hotels h
+      JOIN rooms r ON r.hotel_id = h.hotel_id
+      GROUP BY h.hotel_id, h.hotel_name
+      ORDER BY CASE WHEN LOWER(h.hotel_name) = LOWER('Skyline Plaza') THEN 0 ELSE 1 END,
+               COUNT(r.room_id) DESC,
+               h.hotel_name,
+               h.hotel_id
+      LIMIT 1
+    `);
+  }
+
+  if (!hotelResult || hotelResult.rows.length === 0) {
+    return {
+      rows: [],
+      rowCount: 0,
+      message: "No matching hotel with rooms was found.",
+    };
+  }
+
+  const hotelId = hotelResult.rows[0].hotel_id;
+  const hotelName = hotelResult.rows[0].hotel_name;
+  const client = await pool.connect();
+
+  try {
+    await client.query("BEGIN");
+
+    await client.query(
+      "SELECT Check_Available_Rooms_For_Date($1::INT, $2::DATE, $3::DATE)",
+      [hotelId, startDate, endDate]
+    );
+
+    const roomsResult = await client.query("FETCH ALL FROM rooms_avail_cursor");
+    await client.query("COMMIT");
+
+    const rows = roomsResult.rows.map((row) => ({
+      hotel_name: row.hotel_name || hotelName,
+      ...row,
+    }));
+
+    return {
+      rows,
+      rowCount: rows.length,
+      message: `${autoSelected ? "Default hotel selected" : "Available rooms checked"}: ${hotelName}. Dates: ${startDate} to ${endDate}.`,
+    };
+  } catch (error) {
+    try {
+      await client.query("ROLLBACK");
+    } catch (rollbackError) {
+      console.error("Rollback failed after room availability check:", rollbackError);
+    }
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+async function runUpdateBookingStatusProcedure() {
+  // GUI-safe version of the Stage 4 booking-status workflow.
+  // It recalculates only the statuses that exist in the app screens:
+  // Confirmed, Pending, Cancelled.
+  // Cancelled bookings are preserved and are never changed back automatically.
+  const beforeResult = await pool.query(`
+    SELECT
+      CASE
+        WHEN LOWER(COALESCE(status, '')) = 'cancelled' THEN 'Cancelled'
+        WHEN LOWER(COALESCE(status, '')) = 'confirmed' THEN 'Confirmed'
+        ELSE 'Pending'
+      END AS booking_status,
+      COUNT(*) AS before_total
+    FROM bookings
+    GROUP BY
+      CASE
+        WHEN LOWER(COALESCE(status, '')) = 'cancelled' THEN 'Cancelled'
+        WHEN LOWER(COALESCE(status, '')) = 'confirmed' THEN 'Confirmed'
+        ELSE 'Pending'
+      END
+  `);
+
+  const updateResult = await pool.query(`
+    WITH payment_totals AS (
       SELECT
-        a.agent_id,
-        a.first_name || ' ' || a.last_name AS agent_name,
-        a.email,
-        a.commission_rate,
-        COUNT(b.booking_id) AS bookings_count,
-        COALESCE(SUM(p.amount), 0) AS total_paid_amount,
-        ROUND(COALESCE(SUM(p.amount), 0) * a.commission_rate / 100, 2) AS commission_amount
-      FROM agents a
-      LEFT JOIN bookings b ON a.agent_id = b.agent_id
-      LEFT JOIN payments p ON b.payment_id = p.payment_id
-      GROUP BY a.agent_id, a.first_name, a.last_name, a.email, a.commission_rate
-      ORDER BY commission_amount DESC
-    `,
-  },
-  "hotel-services-report": {
-    title: "Hotel Connected Services",
-    type: "query",
-    sql: `
-      SELECT
-        h.hotel_name,
-        s.service_name,
-        s.service_price,
-        s.is_premium
-      FROM service_hotel sh
-      JOIN hotels h ON sh.hotel_id = h.hotel_id
-      JOIN services s ON sh.service_id = s.service_id
-      ORDER BY h.hotel_name, s.service_name
-    `,
-  },
-  "rooms-vacancy-report": {
-    title: "Rooms Vacancy Report",
-    type: "query",
-    sql: `
-      SELECT
-        r.room_id,
-        h.hotel_name,
-        r.room_type,
-        r.capacity,
-        r.beds,
-        r.price_per_night,
-        r.availability_status
-      FROM rooms r
-      LEFT JOIN hotels h ON r.hotel_id = h.hotel_id
-      ORDER BY h.hotel_name, r.room_id
-    `,
-  },
-  "update-booking-status": {
-    title: "Update Booking Status By Payment",
-    type: "procedure",
-    sql: `
-      UPDATE bookings b
-      SET status = 'Confirmed'
-      WHERE b.payment_id IS NOT NULL
-        AND LOWER(COALESCE(b.status, '')) <> 'confirmed'
-      RETURNING
         b.booking_id,
-        b.status,
-        b.payment_id
+        b.status AS old_status,
+        b.entry_date,
+        b.end_date,
+        COALESCE(b.travelers_count, 0) AS travelers_count,
+        COALESCE(vp.price_per_person, 0) AS package_price,
+        COALESCE(SUM(
+          CASE
+            WHEN LOWER(COALESCE(p.payment_status, '')) IN ('paid', 'completed')
+            THEN COALESCE(p.amount, 0)
+            ELSE 0
+          END
+        ), 0) AS total_paid
+      FROM bookings b
+      LEFT JOIN vacationpackages vp ON vp.package_id = b.package_id
+      LEFT JOIN payments p ON p.booking_id = b.booking_id
+      GROUP BY b.booking_id, b.status, b.entry_date, b.end_date, b.travelers_count, vp.price_per_person
+    ), wanted_status AS (
+      SELECT
+        booking_id,
+        CASE
+          WHEN LOWER(COALESCE(old_status, '')) = 'cancelled' THEN 'Cancelled'
+          WHEN entry_date IS NOT NULL
+               AND end_date IS NOT NULL
+               AND package_price > 0
+               AND travelers_count > 0
+               AND total_paid >= package_price * travelers_count
+            THEN 'Confirmed'
+          ELSE 'Pending'
+        END AS new_status
+      FROM payment_totals
+    )
+    UPDATE bookings b
+    SET status = wanted_status.new_status
+    FROM wanted_status
+    WHERE b.booking_id = wanted_status.booking_id
+      AND COALESCE(b.status, '') IS DISTINCT FROM wanted_status.new_status
+    RETURNING b.booking_id, b.status
+  `);
+
+  const afterResult = await pool.query(`
+    SELECT
+      CASE
+        WHEN LOWER(COALESCE(status, '')) = 'cancelled' THEN 'Cancelled'
+        WHEN LOWER(COALESCE(status, '')) = 'confirmed' THEN 'Confirmed'
+        ELSE 'Pending'
+      END AS booking_status,
+      COUNT(*) AS current_total
+    FROM bookings
+    GROUP BY
+      CASE
+        WHEN LOWER(COALESCE(status, '')) = 'cancelled' THEN 'Cancelled'
+        WHEN LOWER(COALESCE(status, '')) = 'confirmed' THEN 'Confirmed'
+        ELSE 'Pending'
+      END
+  `);
+
+  const beforeMap = new Map(beforeResult.rows.map((row) => [row.booking_status, Number(row.before_total)]));
+  const afterMap = new Map(afterResult.rows.map((row) => [row.booking_status, Number(row.current_total)]));
+
+  const rows = ['Confirmed', 'Pending', 'Cancelled'].map((status) => {
+    const beforeTotal = beforeMap.get(status) || 0;
+    const currentTotal = afterMap.get(status) || 0;
+
+    return {
+      booking_status: status,
+      before_total: beforeTotal,
+      current_total: currentTotal,
+      change: currentTotal - beforeTotal,
+    };
+  });
+
+  return {
+    rows,
+    rowCount: rows.length,
+    message: `Booking statuses recalculated successfully. ${updateResult.rowCount} bookings changed. Cancelled bookings stayed cancelled.`,
+  };
+}
+
+async function runCreateVacationPackageProcedure() {
+  const baseResult = await pool.query(`
+    SELECT
+      d.destination_id,
+      h.hotel_id
+    FROM destinations d
+    LEFT JOIN hotels h ON h.destination_id = d.destination_id
+    ORDER BY d.destination_id, h.hotel_id
+    LIMIT 1
+  `);
+
+  if (baseResult.rows.length === 0) {
+    return {
+      rows: [],
+      rowCount: 0,
+      message: "No destination exists in the database, so the package procedure cannot run.",
+    };
+  }
+
+  const destinationId = baseResult.rows[0].destination_id;
+  const hotelId = baseResult.rows[0].hotel_id || null;
+  const packageName = `GUI Package ${Date.now()}`;
+  const client = await pool.connect();
+
+  try {
+    await client.query("BEGIN");
+
+    await client.query(
+      `
+      CALL Create_New_Vacation_Package(
+        $1::VARCHAR,
+        $2::INT,
+        $3::DATE,
+        $4::DATE,
+        $5::NUMERIC,
+        NULL,
+        $6::INT,
+        NULL
+      )
+      `,
+      [packageName, destinationId, "2026-09-15", "2026-09-22", 3500.00, hotelId]
+    );
+
+    const createdResult = await client.query(
+      `
+      SELECT
+        vp.package_name,
+        d.city AS destination_city,
+        d.country AS destination_country,
+        vp.start_date,
+        vp.end_date,
+        vp.price_per_person,
+        h.hotel_name
+      FROM vacationpackages vp
+      LEFT JOIN destinations d ON vp.destination_id = d.destination_id
+      LEFT JOIN hotels h ON vp.hotel_id = h.hotel_id
+      WHERE vp.package_name = $1
+      ORDER BY vp.package_id DESC
+      LIMIT 1
+      `,
+      [packageName]
+    );
+
+    await client.query("COMMIT");
+
+    return {
+      rows: createdResult.rows,
+      rowCount: createdResult.rowCount,
+      message: "A new vacation package was created.",
+    };
+  } catch (error) {
+    try {
+      await client.query("ROLLBACK");
+    } catch (rollbackError) {
+      console.error("Rollback failed after package creation:", rollbackError);
+    }
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+async function runMainProgramAgentPerformance() {
+  // Same Stage 4 Main Program 1 workflow:
+  // 1) CALL Update_Booking_Status()
+  // 2) Use Calculate_Agent_Revenue for all agents so the GUI can paginate the full result.
+  await pool.query("CALL Update_Booking_Status()");
+
+  const result = await pool.query(`
+    SELECT
+      a.first_name || ' ' || a.last_name AS agent_name,
+      a.email AS agent_email,
+      Calculate_Agent_Revenue(a.agent_id) AS total_revenue,
+      CASE
+        WHEN Calculate_Agent_Revenue(a.agent_id) >= 50000 THEN 'Excellent'
+        WHEN Calculate_Agent_Revenue(a.agent_id) >= 20000 THEN 'Very Good'
+        ELSE 'Standard'
+      END AS performance_rating
+    FROM agents a
+    ORDER BY a.agent_id
+  `);
+
+  return {
+    rows: result.rows,
+    rowCount: result.rowCount,
+    message: "Agent performance workflow completed for all agents. Use the table pages to browse the full result.",
+  };
+}
+
+async function runMainProgramHotelWizard(params = {}) {
+  // Same Stage 4 Main Program 2 workflow:
+  // 1) Create a vacation package
+  // 2) Check available rooms by ref cursor
+  const packageOutput = await runCreateVacationPackageProcedure();
+  const roomsOutput = await runCheckAvailableRoomsFunction(params);
+
+  const createdPackage = packageOutput.rows && packageOutput.rows.length > 0 ? packageOutput.rows[0] : {};
+
+  const packageSummary = {
+    workflow_part: "Created Vacation Package",
+    package_name: createdPackage.package_name || "Created package",
+    destination: [createdPackage.destination_city, createdPackage.destination_country].filter(Boolean).join(", ") || "Not filled",
+    hotel_name: createdPackage.hotel_name || "Not filled",
+    start_date: createdPackage.start_date || "Not filled",
+    end_date: createdPackage.end_date || "Not filled",
+    price_per_person: createdPackage.price_per_person || "Not filled",
+  };
+
+  const roomRows = roomsOutput.rows.map((room) => ({
+    workflow_part: "Available Room",
+    package_name: createdPackage.package_name || "Created package",
+    destination: [createdPackage.destination_city, createdPackage.destination_country].filter(Boolean).join(", ") || "Not filled",
+    hotel_name: room.hotel_name || createdPackage.hotel_name || "Not filled",
+    room_type: room.room_type || "Not filled",
+    capacity: room.capacity ?? "Not filled",
+    beds: room.beds ?? "Not filled",
+    price_per_night: room.price_per_night ?? "Not filled",
+    availability_status: room.availability_status || "Available",
+  }));
+
+  const rows = [packageSummary, ...roomRows];
+
+  return {
+    rows,
+    rowCount: rows.length,
+    message: `Hotel wizard completed. Package was created and rooms were checked. ${roomsOutput.message || ""}`.trim(),
+  };
+}
+
+const reportActions = {
+  "query-hotels-above-destination-average": {
+    title: "Hotels Above Destination Average",
+    type: "Query",
+    description: "Lists hotels priced above the average hotel price in their own destination, with city, country and destination average.",
+    sql: `
+      SELECT
+        h.hotel_name,
+        d.city AS destination_city,
+        d.country AS destination_country,
+        h.price_per_night,
+        ROUND((
+          SELECT AVG(price_per_night)
+          FROM HOTELS h2
+          WHERE h2.destination_id = h.destination_id
+        ), 2) AS destination_average_price
+      FROM HOTELS h
+      JOIN DESTINATIONS d ON h.destination_id = d.destination_id
+      WHERE h.price_per_night > (
+          SELECT AVG(price_per_night) FROM HOTELS h2 WHERE h2.destination_id = h.destination_id
+      )
+      ORDER BY d.city, h.price_per_night DESC
     `,
+  },
+
+  "query-monthly-revenue": {
+    title: "Monthly Revenue Summary",
+    type: "Query",
+    description: "Summarizes payment activity by year and month.",
+    sql: `
+      SELECT
+          EXTRACT(YEAR FROM payment_date) as Year,
+          EXTRACT(MONTH FROM payment_date) as Month,
+          COUNT(payment_id) as total_transactions,
+          SUM(amount) as monthly_revenue
+      FROM PAYMENTS
+      GROUP BY EXTRACT(YEAR FROM payment_date), EXTRACT(MONTH FROM payment_date)
+      ORDER BY Year DESC, Month DESC
+    `,
+  },
+
+  "function-calculate-agent-revenue": {
+    title: "Calculate Agent Revenue",
+    type: "Function",
+    description: "Calculates each agent's revenue from related bookings and payments.",
+    sql: `
+      SELECT
+        a.first_name || ' ' || a.last_name AS agent_name,
+        a.email AS agent_email,
+        Calculate_Agent_Revenue(a.agent_id) AS calculated_revenue
+      FROM agents a
+      ORDER BY calculated_revenue DESC NULLS LAST, agent_name
+      LIMIT 50
+    `,
+  },
+
+  "function-check-available-rooms": {
+    title: "Check Available Rooms For Date",
+    type: "Function",
+    description: "Checks available rooms for a selected hotel and travel dates.",
+    customRun: runCheckAvailableRoomsFunction,
+  },
+
+  "procedure-update-booking-status": {
+    title: "Update Booking Status",
+    type: "Procedure",
+    description: "Updates booking statuses according to actual payment totals.",
+    customRun: runUpdateBookingStatusProcedure,
+  },
+
+  "procedure-create-vacation-package": {
+    title: "Create New Vacation Package",
+    type: "Procedure",
+    description: "Creates a new vacation package after validation and price calculation.",
+    customRun: runCreateVacationPackageProcedure,
+  },
+
+  "main-agent-performance-program": {
+    title: "Main Program: Agent Performance",
+    type: "Main Program",
+    description: "Updates booking statuses and displays agent performance for all agents.",
+    customRun: runMainProgramAgentPerformance,
+  },
+
+  "main-hotel-wizard-program": {
+    title: "Main Program: Hotel Wizard",
+    type: "Main Program",
+    description: "Creates a package and checks available rooms for the selected or default hotel.",
+    customRun: runMainProgramHotelWizard,
+  },
+
+  // Backward-compatible IDs from earlier Reports screens.
+  "hotels-above-average": {
+    title: "Hotels Above Destination Average",
+    type: "Query",
+    description: "Lists hotels priced above the average hotel price in their own destination, with city, country and destination average.",
+    sql: `
+      SELECT
+        h.hotel_name,
+        d.city AS destination_city,
+        d.country AS destination_country,
+        h.price_per_night,
+        ROUND((
+          SELECT AVG(price_per_night)
+          FROM HOTELS h2
+          WHERE h2.destination_id = h.destination_id
+        ), 2) AS destination_average_price
+      FROM HOTELS h
+      JOIN DESTINATIONS d ON h.destination_id = d.destination_id
+      WHERE h.price_per_night > (
+          SELECT AVG(price_per_night) FROM HOTELS h2 WHERE h2.destination_id = h.destination_id
+      )
+      ORDER BY d.city, h.price_per_night DESC
+    `,
+  },
+
+  "monthly-revenue": {
+    title: "Monthly Revenue Summary",
+    type: "Query",
+    description: "Summarizes payment activity by year and month.",
+    sql: `
+      SELECT
+          EXTRACT(YEAR FROM payment_date) as Year,
+          EXTRACT(MONTH FROM payment_date) as Month,
+          COUNT(payment_id) as total_transactions,
+          SUM(amount) as monthly_revenue
+      FROM PAYMENTS
+      GROUP BY EXTRACT(YEAR FROM payment_date), EXTRACT(MONTH FROM payment_date)
+      ORDER BY Year DESC, Month DESC
+    `,
+  },
+
+  "calculate-agent-revenue": {
+    title: "Calculate Agent Revenue",
+    type: "Function",
+    description: "Calculates each agent's revenue from related bookings and payments.",
+    sql: `
+      SELECT
+        a.first_name || ' ' || a.last_name AS agent_name,
+        a.email AS agent_email,
+        Calculate_Agent_Revenue(a.agent_id) AS calculated_revenue
+      FROM agents a
+      ORDER BY calculated_revenue DESC NULLS LAST, agent_name
+      LIMIT 50
+    `,
+  },
+
+  "check-available-rooms": {
+    title: "Check Available Rooms For Date",
+    type: "Function",
+    description: "Checks available rooms for a selected hotel and travel dates.",
+    customRun: runCheckAvailableRoomsFunction,
+  },
+
+  "update-booking-status": {
+    title: "Update Booking Status",
+    type: "Procedure",
+    description: "Updates booking statuses according to actual payment totals.",
+    customRun: runUpdateBookingStatusProcedure,
+  },
+
+  "create-vacation-package": {
+    title: "Create New Vacation Package",
+    type: "Procedure",
+    description: "Creates a new vacation package after validation and price calculation.",
+    customRun: runCreateVacationPackageProcedure,
   },
 };
 
@@ -874,14 +1395,36 @@ app.get("/api/reports/actions", (req, res) => {
     id,
     title: action.title,
     type: action.type,
+    description: action.description,
   }));
 
   res.json(actions);
 });
 
+app.get("/api/reports/hotel-options", async (req, res) => {
+  try {
+    const result = await pool.query(`
+      SELECT
+        h.hotel_id,
+        h.hotel_name,
+        COUNT(r.room_id) AS rooms_count
+      FROM hotels h
+      LEFT JOIN rooms r ON r.hotel_id = h.hotel_id
+      GROUP BY h.hotel_id, h.hotel_name
+      ORDER BY COUNT(r.room_id) DESC, h.hotel_name, h.hotel_id
+      LIMIT 250
+    `);
+
+    res.json(result.rows);
+  } catch (error) {
+    console.error("Error loading report hotel options:", error);
+    sendError(res, error);
+  }
+});
+
 app.post("/api/reports/run", async (req, res) => {
   try {
-    const { actionId } = req.body;
+    const { actionId, params } = req.body;
 
     if (!actionId || !reportActions[actionId]) {
       return res.status(400).json({
@@ -890,14 +1433,28 @@ app.post("/api/reports/run", async (req, res) => {
     }
 
     const action = reportActions[actionId];
-    const result = await pool.query(action.sql);
+    let output;
+
+    if (typeof action.customRun === "function") {
+      output = await action.customRun(params || {});
+    } else {
+      const result = await pool.query(action.sql);
+
+      output = {
+        rows: result.rows,
+        rowCount: result.rowCount,
+        message: "Results loaded successfully.",
+      };
+    }
 
     res.json({
       actionId,
       title: action.title,
       type: action.type,
-      rows: result.rows,
-      rowCount: result.rowCount,
+      description: action.description,
+      message: output.message || null,
+      rows: output.rows || [],
+      rowCount: output.rowCount || 0,
     });
   } catch (error) {
     console.error("Error running report action:", error);

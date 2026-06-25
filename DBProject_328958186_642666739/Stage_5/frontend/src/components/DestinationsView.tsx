@@ -113,7 +113,7 @@ export default function DestinationsView({ destinations, setDestinations }: Dest
         message.includes('violates foreign key constraint') ||
         message.includes('referenced from table')
       ) {
-        return 'Cannot delete this destination because it is connected to existing records, such as flights, hotels, or vacation packages. Delete or update the related records first.';
+        return 'This destination cannot be deleted because it is connected to existing flights, hotels, rooms, or vacation packages. To protect the database history, update those related records first instead of deleting this destination.';
       }
 
       if (
@@ -121,7 +121,7 @@ export default function DestinationsView({ destinations, setDestinations }: Dest
         message.includes('unique constraint') ||
         message.includes('already exists')
       ) {
-        return 'This destination already exists. Please use a different country and city.';
+        return 'This destination already exists with the same country and city. Please use a different country and city.';
       }
 
       return message;
@@ -240,8 +240,19 @@ export default function DestinationsView({ destinations, setDestinations }: Dest
   };
 
   const validateForm = () => {
-    if (!cleanText(formData.country) || !cleanText(formData.city)) {
-      showToast('Missing required fields: country and city.', 'error');
+    const missingFields: string[] = [];
+
+    if (!cleanText(formData.country)) {
+      missingFields.push('Country');
+    }
+
+    if (!cleanText(formData.city)) {
+      missingFields.push('City');
+    }
+
+    if (missingFields.length > 0) {
+      const fieldText = missingFields.length === 1 ? 'field' : 'fields';
+      showToast(`Missing required ${fieldText}: ${missingFields.join(', ')}.`, 'error');
       return false;
     }
 
@@ -399,10 +410,6 @@ export default function DestinationsView({ destinations, setDestinations }: Dest
     }
   };
 
-  const handleRefresh = () => {
-    loadDestinationsFromDatabase(true);
-  };
-
   const visibleDestinations = hasLoadedFromDb ? destinations : [];
 
   const uniqueCountries = useMemo(() => {
@@ -487,6 +494,33 @@ export default function DestinationsView({ destinations, setDestinations }: Dest
   const indexOfLastDestination = safeCurrentPage * itemsPerPage;
   const indexOfFirstDestination = indexOfLastDestination - itemsPerPage;
   const currentDestinations = processedDestinations.slice(indexOfFirstDestination, indexOfLastDestination);
+
+  const totalDestinationsCount = visibleDestinations.length;
+  const countriesCount = uniqueCountries.length;
+  const averagePopularityScore =
+    visibleDestinations.length === 0
+      ? 0
+      : visibleDestinations.reduce(
+          (sum, destination) => sum + Number(destination.popularityScore ?? 0),
+          0
+        ) / visibleDestinations.length;
+
+  const mostCommonSeason = useMemo(() => {
+    const seasonCounts = visibleDestinations.reduce<Record<string, number>>((acc, destination) => {
+      const season = cleanText(destination.bestSeason);
+
+      if (!season) {
+        return acc;
+      }
+
+      acc[season] = (acc[season] || 0) + 1;
+      return acc;
+    }, {});
+
+    const seasons = Object.entries(seasonCounts).sort((a, b) => b[1] - a[1]);
+
+    return seasons.length > 0 ? seasons[0][0] : '—';
+  }, [visibleDestinations]);
 
   const handleSearchChange = (value: string) => {
     setSearchQuery(value);
@@ -712,17 +746,30 @@ export default function DestinationsView({ destinations, setDestinations }: Dest
         </div>
 
         <div className="space-y-4 lg:col-span-8">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            <div className="bg-white rounded-xl border border-gray-100 p-4">
+              <div className="text-[10px] text-gray-400 font-bold uppercase">Total Destinations</div>
+              <div className="text-xl font-bold text-gray-900 mt-1">{totalDestinationsCount}</div>
+            </div>
+
+            <div className="bg-white rounded-xl border border-gray-100 p-4">
+              <div className="text-[10px] text-gray-400 font-bold uppercase">Countries</div>
+              <div className="text-xl font-bold text-gray-900 mt-1">{countriesCount}</div>
+            </div>
+
+            <div className="bg-white rounded-xl border border-gray-100 p-4">
+              <div className="text-[10px] text-gray-400 font-bold uppercase">Avg Popularity</div>
+              <div className="text-xl font-bold text-gray-900 mt-1">{averagePopularityScore.toFixed(1)}</div>
+            </div>
+
+            <div className="bg-white rounded-xl border border-gray-100 p-4">
+              <div className="text-[10px] text-gray-400 font-bold uppercase">Top Season</div>
+              <div className="text-xl font-bold text-gray-900 mt-1 truncate">{mostCommonSeason}</div>
+            </div>
+          </div>
+
           <div className="bg-white p-4 rounded-xl border border-gray-100 shadow-xs flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                onClick={handleRefresh}
-                disabled={isSaving}
-                className="px-3 py-1.5 border border-gray-200 text-gray-700 text-xs font-semibold rounded-lg hover:bg-gray-50 flex items-center space-x-1.5 cursor-pointer disabled:opacity-50"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>Refresh DB</span>
-              </button>
-
               <select
                 value={countryFilter}
                 onChange={(e) => handleCountryFilterChange(e.target.value)}

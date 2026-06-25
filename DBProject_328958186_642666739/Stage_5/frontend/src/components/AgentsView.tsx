@@ -119,7 +119,7 @@ export default function AgentsView({ agents, setAgents }: AgentsViewProps) {
         message.includes('violates foreign key constraint') ||
         message.includes('referenced from table')
       ) {
-        return 'Cannot delete this agent because this agent is connected to existing bookings. Delete or update the related bookings first.';
+        return 'This agent is connected to existing bookings, so the system deactivated the agent instead of deleting the history.';
       }
 
       return message;
@@ -219,14 +219,14 @@ export default function AgentsView({ agents, setAgents }: AgentsViewProps) {
     }));
   };
 
-  const buildAgentBody = () => {
+  const buildAgentBody = (forceInactive = false) => {
     return {
       firstName: cleanText(formData.firstName),
       lastName: cleanText(formData.lastName),
       email: cleanText(formData.email),
       phone: cleanText(formData.phone),
       commissionRate: formData.commissionRate ?? null,
-      isActive: formData.status === 'Active'
+      isActive: forceInactive ? false : formData.status === 'Active'
     };
   };
 
@@ -246,16 +246,32 @@ export default function AgentsView({ agents, setAgents }: AgentsViewProps) {
   };
 
   const validateForm = () => {
-    if (
-      !cleanText(formData.firstName) ||
-      !cleanText(formData.lastName) ||
-      !cleanText(formData.email) ||
-      !cleanText(formData.phone) ||
-      formData.commissionRate === undefined ||
-      Number.isNaN(Number(formData.commissionRate))
-    ) {
+    const missingFields: string[] = [];
+
+    if (!cleanText(formData.firstName)) missingFields.push('first name');
+    if (!cleanText(formData.lastName)) missingFields.push('last name');
+    if (!cleanText(formData.email)) missingFields.push('email');
+    if (!cleanText(formData.phone)) missingFields.push('phone');
+
+    if (formData.commissionRate === undefined || formData.commissionRate === null || Number.isNaN(Number(formData.commissionRate))) {
+      missingFields.push('commission rate');
+    }
+
+    if (missingFields.length > 0) {
       resetListView();
-      showToast('Missing required fields: first name, last name, email, phone and commission rate.', 'error');
+      showToast(`Missing required field${missingFields.length > 1 ? 's' : ''}: ${missingFields.join(', ')}.`, 'error');
+      return false;
+    }
+
+    if (Number(formData.commissionRate) < 0) {
+      resetListView();
+      showToast('Commission rate must be zero or higher.', 'error');
+      return false;
+    }
+
+    if (!cleanText(formData.email).includes('@')) {
+      resetListView();
+      showToast('Email address must contain @.', 'error');
       return false;
     }
 
@@ -381,39 +397,65 @@ export default function AgentsView({ agents, setAgents }: AgentsViewProps) {
     }
   };
 
-  const handleDeleteAgent = async () => {
+  const handleDeactivateAgent = async () => {
     if (!selectedId) {
-      showToast('Select an agent row before deleting.', 'info');
+      showToast('Select an agent row before deactivating.', 'info');
       return;
     }
 
-    const agentToDelete = agents.find(agent => agent.id === selectedId);
+    const agentToDeactivate = agents.find(agent => agent.id === selectedId);
+
+    if (!agentToDeactivate) {
+      showToast('Selected agent was not found.', 'error');
+      return;
+    }
+
+    if (agentToDeactivate.status !== 'Active') {
+      showToast('This agent is already inactive.', 'info');
+      return;
+    }
 
     try {
       setIsSaving(true);
 
       const response = await fetch(`http://localhost:5000/api/agents/${selectedId}`, {
-        method: 'DELETE'
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          firstName: cleanText(agentToDeactivate.firstName),
+          lastName: cleanText(agentToDeactivate.lastName),
+          email: cleanText(agentToDeactivate.email),
+          phone: cleanText(agentToDeactivate.phone),
+          commissionRate: Number(agentToDeactivate.commissionRate ?? 0),
+          isActive: false
+        })
       });
 
       if (!response.ok) {
         throw new Error(await getResponseErrorMessage(response));
       }
 
-      setAgents(prev => prev.filter(agent => agent.id !== selectedId));
-      clearForm();
+      const updatedDbAgent: DbAgent = await response.json();
+      const updatedAgent = mapDbAgentToFrontend(updatedDbAgent);
 
-      showToast(`Agent ${agentToDelete?.firstName || ''} ${agentToDelete?.lastName || ''} deleted successfully.`, 'success');
+      setAgents(prev =>
+        prev.map(agent =>
+          agent.id === selectedId ? updatedAgent : agent
+        )
+      );
+
+      setSelectedId(updatedAgent.id);
+      setFormData(updatedAgent);
+
+      showToast(`Agent ${updatedAgent.firstName} ${updatedAgent.lastName} was deactivated. Booking history was kept.`, 'success');
     } catch (error) {
-      console.error('Error deleting agent:', error);
-      showToast(error instanceof Error ? error.message : 'Failed to delete agent.', 'error');
+      console.error('Error deactivating agent:', error);
+      showToast(error instanceof Error ? error.message : 'Failed to deactivate agent.', 'error');
     } finally {
       setIsSaving(false);
     }
-  };
-
-  const handleRefresh = () => {
-    loadAgentsFromDatabase(true);
   };
 
   const visibleAgents = hasLoadedFromDb ? agents : [];
@@ -580,7 +622,7 @@ export default function AgentsView({ agents, setAgents }: AgentsViewProps) {
             Agents Management
           </h1>
           <p className="text-gray-500 text-xs mt-1">
-            Search, filter, sort, add, update and delete real agents from PostgreSQL.
+            Search, filter, sort, add, update and deactivate real agents from PostgreSQL.
           </p>
         </div>
 
@@ -797,15 +839,6 @@ export default function AgentsView({ agents, setAgents }: AgentsViewProps) {
 
           <div className="bg-white p-4 rounded-xl border border-gray-100 shadow-xs flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                onClick={handleRefresh}
-                disabled={isSaving}
-                className="px-3 py-1.5 border border-gray-200 text-gray-700 text-xs font-semibold rounded-lg hover:bg-gray-50 flex items-center space-x-1.5 cursor-pointer disabled:opacity-50"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>Refresh DB</span>
-              </button>
-
               <select
                 value={statusFilter}
                 onChange={(e) => handleFilterChange(e.target.value as 'All' | 'Active' | 'Inactive')}
@@ -849,7 +882,7 @@ export default function AgentsView({ agents, setAgents }: AgentsViewProps) {
 
             <button
               disabled={!selectedId || isSaving}
-              onClick={handleDeleteAgent}
+              onClick={handleDeactivateAgent}
               className={`px-3 py-1.5 text-xs font-semibold rounded-lg flex items-center space-x-1 border cursor-pointer transition ${
                 selectedId
                   ? 'bg-red-50 text-red-700 border-red-200 hover:bg-red-100'
@@ -857,7 +890,7 @@ export default function AgentsView({ agents, setAgents }: AgentsViewProps) {
               }`}
             >
               <Trash2 className="w-3.5 h-3.5" />
-              <span>Delete Selected</span>
+              <span>Deactivate Selected</span>
             </button>
           </div>
 

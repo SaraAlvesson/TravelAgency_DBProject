@@ -360,7 +360,7 @@ export default function FlightsView({ flights, setFlights, destinations }: Fligh
       const sameDestination = String(flight.destinationId || '') === destinationId;
       const sameDeparture = formatDate(flight.departureDate) === departureDate;
       const sameReturn = formatDate(flight.returnDate) === returnDate;
-      const isDifferentRecord = flight.id !== selectedId;
+      const isDifferentRecord = String(flight.id) !== String(selectedId);
 
       return (
         sameAirline &&
@@ -374,17 +374,33 @@ export default function FlightsView({ flights, setFlights, destinations }: Fligh
   };
 
   const validateForm = () => {
-    if (
-      !cleanText(formData.airlineName) ||
-      !cleanText(formData.originAirport) ||
-      !formData.departureDate ||
-      !formData.returnDate ||
-      !formData.destinationId ||
-      formData.price === undefined ||
-      formData.availableSeats === undefined
-    ) {
-      resetListView();
-      showToast('Missing required fields: airline, origin, dates, destination, price and available seats.', 'error');
+    if (!cleanText(formData.airlineName)) {
+      showToast('Airline is required.', 'error');
+      return false;
+    }
+
+    if (!cleanText(formData.originAirport)) {
+      showToast('Origin is required.', 'error');
+      return false;
+    }
+
+    if (!formData.destinationId) {
+      showToast('Destination is required.', 'error');
+      return false;
+    }
+
+    if (!formData.departureDate) {
+      showToast('Departure date is required.', 'error');
+      return false;
+    }
+
+    if (!formData.returnDate) {
+      showToast('Return date is required.', 'error');
+      return false;
+    }
+
+    if (formData.price === undefined) {
+      showToast('Price is required.', 'error');
       return false;
     }
 
@@ -394,7 +410,6 @@ export default function FlightsView({ flights, setFlights, destinations }: Fligh
     }
 
     if (isDuplicateFlight()) {
-      resetListView();
       showToast('This flight already exists with the same airline, origin, destination and dates.', 'error');
       return false;
     }
@@ -523,40 +538,71 @@ export default function FlightsView({ flights, setFlights, destinations }: Fligh
     }
   };
 
+  const buildCancelFlightBody = (flight: Flight) => {
+    return {
+      airline: cleanText(flight.airlineName),
+      origin: cleanText(flight.originAirport),
+      departureDate: formatDate(flight.departureDate) || null,
+      returnDate: formatDate(flight.returnDate) || null,
+      price: flight.price ?? null,
+      destinationId: flight.destinationId || null,
+      seatsAvailable: flight.availableSeats ?? null,
+      isCancelled: true
+    };
+  };
+
   const handleDelete = async () => {
     if (!selectedId) {
-      showToast('Select a flight row before deleting.', 'info');
+      showToast('Select a flight row before cancelling.', 'info');
       return;
     }
 
-    const flightToDelete = flights.find(flight => flight.id === selectedId);
+    const flightToCancel = flights.find(flight => String(flight.id) === String(selectedId));
+
+    if (!flightToCancel) {
+      showToast('Selected flight was not found.', 'error');
+      return;
+    }
+
+    if (flightToCancel.isCancelled) {
+      showToast('This flight is already cancelled.', 'info');
+      return;
+    }
 
     try {
       setIsSaving(true);
 
       const response = await fetch(`http://localhost:5000/api/flights/${selectedId}`, {
-        method: 'DELETE'
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(buildCancelFlightBody(flightToCancel))
       });
 
       if (!response.ok) {
         throw new Error(await getResponseErrorMessage(response));
       }
 
-      setFlights(prev => prev.filter(flight => flight.id !== selectedId));
-      clearForm();
+      const updatedDbFlight: DbFlight = await response.json();
+      const cancelledFlight = mapDbFlightToFrontend(updatedDbFlight);
 
-      showToast(`Flight ${flightToDelete?.airlineName || ''} deleted successfully.`, 'success');
+      setFlights(prev =>
+        prev.map(flight =>
+          String(flight.id) === String(selectedId) ? cancelledFlight : flight
+        )
+      );
+
+      setSelectedId(cancelledFlight.id);
+      setFormData(cancelledFlight);
+
+      showToast(`Flight ${cancelledFlight.airlineName} was not deleted. It was marked as cancelled.`, 'success');
     } catch (error) {
-      console.error('Error deleting flight:', error);
-      showToast(error instanceof Error ? error.message : 'Failed to delete flight.', 'error');
+      console.error('Error cancelling flight:', error);
+      showToast(error instanceof Error ? error.message : 'Failed to cancel flight.', 'error');
     } finally {
       setIsSaving(false);
     }
-  };
-
-  const handleRefresh = async () => {
-    await loadDestinationsFromDatabase();
-    await loadFlightsFromDatabase(true);
   };
 
   const visibleFlights = hasLoadedFromDb ? flights : [];
@@ -988,15 +1034,6 @@ export default function FlightsView({ flights, setFlights, destinations }: Fligh
         <div className="space-y-4 lg:col-span-8">
           <div className="bg-white p-4 rounded-xl border border-gray-100 shadow-xs flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                onClick={handleRefresh}
-                disabled={isSaving}
-                className="px-3 py-1.5 border border-gray-200 text-gray-700 text-xs font-semibold rounded-lg hover:bg-gray-50 flex items-center space-x-1.5 cursor-pointer disabled:opacity-50"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>Refresh DB</span>
-              </button>
-
               <select
                 value={destinationFilter}
                 onChange={(e) => handleDestinationFilterChange(e.target.value)}
@@ -1063,7 +1100,7 @@ export default function FlightsView({ flights, setFlights, destinations }: Fligh
               }`}
             >
               <Trash2 className="w-3.5 h-3.5" />
-              <span>Delete Selected</span>
+              <span>Cancel Selected</span>
             </button>
           </div>
 

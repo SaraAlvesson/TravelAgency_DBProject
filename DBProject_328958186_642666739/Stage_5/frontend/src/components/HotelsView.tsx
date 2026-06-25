@@ -187,20 +187,23 @@ export default function HotelsView({ hotels, setHotels, destinations }: HotelsVi
         data?.message ||
         `Request failed with status ${response.status}`;
 
+      const lowerMessage = String(message).toLowerCase();
+
       if (
-        message.includes('duplicate key') ||
-        message.includes('unique constraint') ||
-        message.includes('already exists')
+        lowerMessage.includes('duplicate key') ||
+        lowerMessage.includes('unique constraint') ||
+        lowerMessage.includes('already exists')
       ) {
         return 'This hotel already exists. Please use a different hotel name or destination.';
       }
 
       if (
-        message.includes('still referenced') ||
-        message.includes('violates foreign key constraint') ||
-        message.includes('referenced from table')
+        lowerMessage.includes('still referenced') ||
+        lowerMessage.includes('violates foreign key constraint') ||
+        lowerMessage.includes('referenced from table') ||
+        lowerMessage.includes('foreign key')
       ) {
-        return 'Cannot delete this hotel because it is connected to existing rooms, packages, services, or reservations. Delete or update the related records first.';
+        return 'Cannot delete this hotel because it is connected to existing rooms, packages, services, or reservations. Keep it in the system, or update the related records first.';
       }
 
       return message;
@@ -374,27 +377,73 @@ export default function HotelsView({ hotels, setHotels, destinations }: HotelsVi
         location &&
         normalizeText(hotel.locationCoordinates) &&
         normalizeText(hotel.locationCoordinates) === location;
-      const isDifferentRecord = hotel.id !== selectedId;
+      const isDifferentRecord = String(hotel.id) !== String(selectedId);
 
       return sameName && sameDestination && isDifferentRecord && (sameAddress || sameLocation || (!address && !location));
     });
   };
 
   const validateForm = () => {
+    if (!cleanText(formData.name)) {
+      resetListView();
+      showToast('Hotel name is required.', 'error');
+      return false;
+    }
+
+    if (!formData.destinationId) {
+      resetListView();
+      showToast('Destination is required.', 'error');
+      return false;
+    }
+
+    if (formData.rating === undefined || Number.isNaN(Number(formData.rating))) {
+      resetListView();
+      showToast('Rating is required.', 'error');
+      return false;
+    }
+
+    if (Number(formData.rating) < 1 || Number(formData.rating) > 5) {
+      resetListView();
+      showToast('Rating must be between 1 and 5.', 'error');
+      return false;
+    }
+
+    if (formData.pricePerNight === undefined || Number.isNaN(Number(formData.pricePerNight))) {
+      resetListView();
+      showToast('Price per night is required.', 'error');
+      return false;
+    }
+
+    if (Number(formData.pricePerNight) <= 0) {
+      resetListView();
+      showToast('Price per night must be greater than 0.', 'error');
+      return false;
+    }
+
+    if (formData.basePrice !== undefined && Number(formData.basePrice) < 0) {
+      resetListView();
+      showToast('Base price cannot be negative.', 'error');
+      return false;
+    }
+
     if (
-      !cleanText(formData.name) ||
-      !formData.destinationId ||
-      formData.rating === undefined ||
-      formData.pricePerNight === undefined
+      formData.averageRating !== undefined &&
+      (Number(formData.averageRating) < 0 || Number(formData.averageRating) > 5)
     ) {
       resetListView();
-      showToast('Missing required fields: hotel name, destination, rating and price per night.', 'error');
+      showToast('Average rating must be between 0 and 5.', 'error');
+      return false;
+    }
+
+    if (formData.reviewCount !== undefined && Number(formData.reviewCount) < 0) {
+      resetListView();
+      showToast('Review count cannot be negative.', 'error');
       return false;
     }
 
     if (isDuplicateHotel()) {
       resetListView();
-      showToast('This hotel already exists in the same destination or location.', 'error');
+      showToast('This hotel already exists in the same destination. Please use a different hotel name or destination.', 'error');
       return false;
     }
 
@@ -539,7 +588,7 @@ export default function HotelsView({ hotels, setHotels, destinations }: HotelsVi
       return;
     }
 
-    const hotelToDelete = hotels.find(hotel => hotel.id === selectedId);
+    const hotelToDelete = hotels.find(hotel => String(hotel.id) === String(selectedId));
 
     try {
       setIsSaving(true);
@@ -552,21 +601,21 @@ export default function HotelsView({ hotels, setHotels, destinations }: HotelsVi
         throw new Error(await getResponseErrorMessage(response));
       }
 
-      setHotels(prev => prev.filter(hotel => hotel.id !== selectedId));
+      setHotels(prev => prev.filter(hotel => String(hotel.id) !== String(selectedId)));
       clearForm();
 
       showToast(`Hotel ${hotelToDelete?.name || ''} deleted successfully.`, 'success');
     } catch (error) {
       console.error('Error deleting hotel:', error);
-      showToast(error instanceof Error ? error.message : 'Failed to delete hotel.', 'error');
+      showToast(
+        error instanceof Error
+          ? error.message
+          : 'Cannot delete this hotel because it may be connected to rooms, packages, services, or reservations.',
+        'error'
+      );
     } finally {
       setIsSaving(false);
     }
-  };
-
-  const handleRefresh = async () => {
-    await loadDestinationsFromDatabase();
-    await loadHotelsFromDatabase(true);
   };
 
   const visibleHotels = hasLoadedFromDb ? hotels : [];
@@ -1018,15 +1067,6 @@ export default function HotelsView({ hotels, setHotels, destinations }: HotelsVi
 
           <div className="bg-white p-4 rounded-xl border border-gray-100 shadow-xs flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                onClick={handleRefresh}
-                disabled={isSaving}
-                className="px-3 py-1.5 border border-gray-200 text-gray-700 text-xs font-semibold rounded-lg hover:bg-gray-50 flex items-center space-x-1.5 cursor-pointer disabled:opacity-50"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>Refresh DB</span>
-              </button>
-
               <select
                 value={destinationFilter}
                 onChange={(e) => handleDestinationFilterChange(e.target.value)}

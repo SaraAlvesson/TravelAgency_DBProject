@@ -3,9 +3,6 @@ import {
   Calendar,
   Search,
   Plus,
-  RefreshCw,
-  DollarSign,
-  Users,
   Trash2,
   CheckCircle,
   Clock,
@@ -88,6 +85,17 @@ type DbFlight = {
   is_cancelled: boolean | null;
 };
 
+type DbRoom = {
+  room_id: number;
+  hotel_id: number | string | null;
+  room_type: string | null;
+  capacity: number | string | null;
+  beds: number | string | null;
+  price_per_night: number | string | null;
+  availability_status: string | null;
+  booking_id: number | string | null;
+};
+
 type SortOption =
   | 'row'
   | 'customer'
@@ -104,6 +112,121 @@ type SortDirection = 'asc' | 'desc';
 type BookingStatus = 'Confirmed' | 'Pending' | 'Cancelled';
 type ActionLoading = null | 'refresh' | 'add' | 'update' | 'delete';
 
+
+type SelectOption = {
+  value: string;
+  label: string;
+  helper?: string;
+  disabled?: boolean;
+};
+
+interface SearchableSelectProps {
+  value: string;
+  onChange: (value: string) => void;
+  options: SelectOption[];
+  placeholder: string;
+  searchPlaceholder: string;
+  disabled?: boolean;
+}
+
+function SearchableSelect({ value, onChange, options, placeholder, searchPlaceholder, disabled = false }: SearchableSelectProps) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [localSearch, setLocalSearch] = useState('');
+
+  const selectedOption = options.find(option => String(option.value) === String(value));
+  const searchValue = localSearch.trim().toLowerCase();
+  const filteredOptions = options
+    .filter(option => {
+      if (!searchValue) return true;
+      return `${option.label} ${option.helper || ''}`.toLowerCase().includes(searchValue);
+    })
+    .slice(0, 120);
+
+  const closeDropdown = () => {
+    setIsOpen(false);
+    setLocalSearch('');
+  };
+
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => {
+          if (!disabled) setIsOpen(prev => !prev);
+        }}
+        className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 bg-white focus:border-blue-500 outline-none flex items-center justify-between gap-2 disabled:opacity-50"
+      >
+        <span className={selectedOption ? 'truncate text-slate-800' : 'truncate text-slate-400'}>
+          {selectedOption ? selectedOption.label : placeholder}
+        </span>
+        <span className="text-slate-400">⌄</span>
+      </button>
+
+      {isOpen && (
+        <div className="absolute z-50 mt-1 w-full min-w-[280px] bg-white border border-slate-200 rounded-xl shadow-2xl overflow-hidden">
+          <div className="p-2 border-b border-slate-100 bg-white">
+            <input
+              value={localSearch}
+              onChange={(e) => setLocalSearch(e.target.value)}
+              placeholder={searchPlaceholder}
+              autoFocus
+              autoComplete="new-password"
+              className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs outline-none focus:border-blue-500"
+            />
+          </div>
+
+          <div className="max-h-64 overflow-y-auto">
+            <button
+              type="button"
+              onClick={() => {
+                onChange('');
+                closeDropdown();
+              }}
+              className="w-full text-left px-3 py-2 text-xs hover:bg-slate-50 text-slate-500"
+            >
+              {placeholder}
+            </button>
+
+            {filteredOptions.map(option => (
+              <button
+                type="button"
+                key={option.value}
+                disabled={option.disabled}
+                onClick={() => {
+                  if (option.disabled) return;
+                  onChange(option.value);
+                  closeDropdown();
+                }}
+                className={`w-full text-left px-3 py-2 text-xs border-t border-slate-50 ${
+                  String(option.value) === String(value)
+                    ? 'bg-blue-600 text-white'
+                    : option.disabled
+                      ? 'text-slate-400 bg-slate-50 cursor-not-allowed'
+                      : 'hover:bg-blue-50 text-slate-700'
+                }`}
+              >
+                <span className="block font-semibold truncate">{option.label}</span>
+                {option.helper && <span className="block text-[10px] opacity-70 truncate">{option.helper}</span>}
+              </button>
+            ))}
+
+            {options.length > 120 && !searchValue && (
+              <div className="px-3 py-2 text-[10px] text-slate-400 text-center border-t border-slate-50">
+                Showing first 120 results. Type to search all records.
+              </div>
+            )}
+
+            {filteredOptions.length === 0 && (
+              <div className="px-3 py-3 text-xs text-slate-400 text-center">No matching results.</div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function BookingsView({
   bookings,
   setBookings,
@@ -116,7 +239,6 @@ export default function BookingsView({
     agentId: '',
     packageId: '',
     bookingDate: '',
-    totalPrice: undefined,
     status: undefined,
     travelers: undefined,
     entryDate: '',
@@ -288,12 +410,6 @@ export default function BookingsView({
   };
 
   const mapDbBookingToFrontend = (booking: DbBooking): Booking => {
-    const totalPrice =
-      booking.total_price ??
-      booking.total_amount ??
-      booking.amount ??
-      null;
-
     return {
       id: String(booking.booking_id),
       customerId:
@@ -309,10 +425,6 @@ export default function BookingsView({
           ? ''
           : String(booking.package_id),
       bookingDate: formatDate(booking.booking_date),
-      totalPrice:
-        totalPrice === null || totalPrice === undefined
-          ? undefined
-          : Number(totalPrice),
       status: normalizeStatus(booking.status),
       travelers:
         booking.travelers_count === null || booking.travelers_count === undefined
@@ -330,9 +442,31 @@ export default function BookingsView({
   };
 
   const customerOptions = dbCustomers.length > 0 ? dbCustomers : customers;
-  const agentOptions = dbAgents.length > 0 ? dbAgents : agents;
-  const packageOptions = dbPackages.length > 0 ? dbPackages : packages;
+  const allAgentOptions = dbAgents.length > 0 ? dbAgents : agents;
+  const allPackageOptions = dbPackages.length > 0 ? dbPackages : packages;
   const flightOptions = dbFlights;
+
+  const agentOptions = useMemo(() => {
+    const selectedAgentId = String(formData.agentId || '');
+
+    return allAgentOptions.filter(agent => {
+      const isSelected = selectedAgentId && String(agent.id) === selectedAgentId;
+      return agent.status === 'Active' || Boolean(agent.isActive) || Boolean(isSelected);
+    });
+  }, [allAgentOptions, formData.agentId]);
+
+  const packageOptions = useMemo(() => {
+    const selectedPackageId = String(formData.packageId || '');
+
+    return allPackageOptions.filter(pkg => {
+      const isSelected = selectedPackageId && String(pkg.id) === selectedPackageId;
+      const connectedFlight = pkg.flightId ? flightOptions.find(flight => String(flight.id) === String(pkg.flightId)) : undefined;
+      const isPackageActive = pkg.status !== 'Inactive';
+      const flightIsActive = !connectedFlight?.isCancelled;
+
+      return (isPackageActive && flightIsActive) || Boolean(isSelected);
+    });
+  }, [allPackageOptions, flightOptions, formData.packageId]);
 
   const customerMap = useMemo(() => {
     const map = new Map<string, Customer>();
@@ -340,11 +474,23 @@ export default function BookingsView({
     return map;
   }, [customerOptions]);
 
+  const allAgentMap = useMemo(() => {
+    const map = new Map<string, Agent>();
+    allAgentOptions.forEach(agent => map.set(String(agent.id), agent));
+    return map;
+  }, [allAgentOptions]);
+
   const agentMap = useMemo(() => {
     const map = new Map<string, Agent>();
     agentOptions.forEach(agent => map.set(String(agent.id), agent));
     return map;
   }, [agentOptions]);
+
+  const allPackageMap = useMemo(() => {
+    const map = new Map<string, VacationPackage>();
+    allPackageOptions.forEach(pkg => map.set(String(pkg.id), pkg));
+    return map;
+  }, [allPackageOptions]);
 
   const packageMap = useMemo(() => {
     const map = new Map<string, VacationPackage>();
@@ -377,7 +523,7 @@ export default function BookingsView({
       return 'Not selected';
     }
 
-    const agent = agentMap.get(String(agentId));
+    const agent = allAgentMap.get(String(agentId));
 
     if (!agent) {
       return 'Unknown agent';
@@ -391,7 +537,7 @@ export default function BookingsView({
       return 'Not selected';
     }
 
-    const pkg = packageMap.get(String(packageId));
+    const pkg = allPackageMap.get(String(packageId));
 
     if (!pkg) {
       return 'Unknown package';
@@ -405,7 +551,7 @@ export default function BookingsView({
       return undefined;
     }
 
-    const pkg = packageMap.get(String(packageId));
+    const pkg = allPackageMap.get(String(packageId));
     return pkg?.price === undefined || pkg?.price === null ? undefined : Number(pkg.price);
   };
 
@@ -414,7 +560,7 @@ export default function BookingsView({
       return undefined;
     }
 
-    return packageMap.get(String(packageId));
+    return allPackageMap.get(String(packageId));
   };
 
   const getFlightForPackage = (packageId: string | undefined | null) => {
@@ -456,6 +602,27 @@ export default function BookingsView({
       entryDate: '',
       endDate: '',
       source: 'missing'
+    };
+  };
+
+  const getEffectiveDatesForBooking = (booking: Partial<Booking>) => {
+    const savedEntryDate = formatDate(booking.entryDate);
+    const savedEndDate = formatDate(booking.endDate);
+
+    if (savedEntryDate && savedEndDate) {
+      return {
+        entryDate: savedEntryDate,
+        endDate: savedEndDate,
+        source: 'booking'
+      };
+    }
+
+    const bestDates = getBestDatesForPackage(booking.packageId);
+
+    return {
+      entryDate: savedEntryDate || bestDates.entryDate,
+      endDate: savedEndDate || bestDates.endDate,
+      source: bestDates.source
     };
   };
 
@@ -678,6 +845,19 @@ export default function BookingsView({
     return packagePrice * travelers;
   };
 
+  const getCalculatedPriceForBooking = (booking: Booking) => {
+    if (booking.travelers === undefined || booking.travelers === null) {
+      return undefined;
+    }
+
+    return calculateTotalPrice(booking.packageId, Number(booking.travelers));
+  };
+
+  const currentCalculatedPrice = calculateTotalPrice(
+    formData.packageId,
+    formData.travelers === undefined ? undefined : Number(formData.travelers)
+  );
+
   const handleInputChange = (
     e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>
   ) => {
@@ -685,14 +865,11 @@ export default function BookingsView({
 
     if (name === 'packageId') {
       const nextPackageId = value;
-      const travelers = formData.travelers === undefined ? undefined : Number(formData.travelers);
-      const totalPrice = calculateTotalPrice(nextPackageId, travelers);
       const bestDates = getBestDatesForPackage(nextPackageId);
 
       setFormData(prev => ({
         ...prev,
         packageId: nextPackageId,
-        totalPrice,
         entryDate: bestDates.entryDate,
         endDate: bestDates.endDate
       }));
@@ -708,8 +885,7 @@ export default function BookingsView({
       if (value === '') {
         setFormData(prev => ({
           ...prev,
-          travelers: undefined,
-          totalPrice: undefined
+          travelers: undefined
         }));
         return;
       }
@@ -724,43 +900,14 @@ export default function BookingsView({
         travelersCount = 1;
       }
 
-      const totalPrice = calculateTotalPrice(formData.packageId, travelersCount);
-
       setFormData(prev => ({
         ...prev,
-        travelers: travelersCount,
-        totalPrice: totalPrice ?? prev.totalPrice
+        travelers: travelersCount
       }));
 
       return;
     }
 
-    if (name === 'totalPrice') {
-      if (value === '') {
-        setFormData(prev => ({
-          ...prev,
-          totalPrice: undefined
-        }));
-        return;
-      }
-
-      let price = Number(value);
-
-      if (Number.isNaN(price)) {
-        price = 0;
-      }
-
-      if (price < 0) {
-        price = 0;
-      }
-
-      setFormData(prev => ({
-        ...prev,
-        totalPrice: price
-      }));
-
-      return;
-    }
 
     setFormData(prev => ({
       ...prev,
@@ -774,7 +921,6 @@ export default function BookingsView({
       packageId: formData.packageId || null,
       agentId: formData.agentId || null,
       bookingDate: formData.bookingDate || null,
-      totalPrice: formData.totalPrice ?? null,
       status: formData.status || null,
       travelersCount: formData.travelers ?? null,
       entryDate: formData.entryDate || null,
@@ -797,8 +943,9 @@ export default function BookingsView({
     return bookings.some(booking => {
       const sameCustomer = String(booking.customerId || '') === customerId;
       const samePackage = String(booking.packageId || '') === packageId;
-      const sameEntry = formatDate(booking.entryDate) === entryDate;
-      const sameEnd = formatDate(booking.endDate) === endDate;
+      const effectiveDates = getEffectiveDatesForBooking(booking);
+      const sameEntry = effectiveDates.entryDate === entryDate;
+      const sameEnd = effectiveDates.endDate === endDate;
       const isDifferentRecord = String(booking.id) !== String(selectedId);
 
       return sameCustomer && samePackage && sameEntry && sameEnd && isDifferentRecord;
@@ -806,15 +953,45 @@ export default function BookingsView({
   };
 
   const validateForm = () => {
-    if (
-      !formData.customerId ||
-      !formData.packageId ||
-      !formData.bookingDate ||
-      !formData.status ||
-      formData.travelers === undefined
-    ) {
-      resetListView();
-      showToast('Please fill in customer, package, booking date, travelers count and status.', 'error');
+    if (!formData.customerId) {
+      showToast('Customer is required.', 'error');
+      return false;
+    }
+
+    if (!formData.agentId) {
+      showToast('Agent is required.', 'error');
+      return false;
+    }
+
+    const selectedAgent = allAgentMap.get(String(formData.agentId));
+    const currentBooking = selectedId
+      ? bookings.find(booking => String(booking.id) === String(selectedId))
+      : undefined;
+    const agentIsUnchangedOnExistingBooking =
+      Boolean(currentBooking) && String(currentBooking?.agentId || '') === String(formData.agentId || '');
+
+    if (selectedAgent && selectedAgent.status === 'Inactive' && !agentIsUnchangedOnExistingBooking) {
+      showToast('This agent is inactive. Please choose an active agent.', 'error');
+      return false;
+    }
+
+    if (!formData.packageId) {
+      showToast('Vacation package is required.', 'error');
+      return false;
+    }
+
+    if (!formData.bookingDate) {
+      showToast('Booking date is required.', 'error');
+      return false;
+    }
+
+    if (!formData.status) {
+      showToast('Booking status is required.', 'error');
+      return false;
+    }
+
+    if (formData.travelers === undefined) {
+      showToast('Travelers count is required.', 'error');
       return false;
     }
 
@@ -841,9 +1018,17 @@ export default function BookingsView({
     }
 
     const selectedPackage = getSelectedPackage(formData.packageId);
+    const packageIsUnchangedOnExistingBooking =
+      Boolean(currentBooking) && String(currentBooking?.packageId || '') === String(formData.packageId || '');
 
-    if (selectedPackage && selectedPackage.status === 'Inactive') {
+    if (selectedPackage && selectedPackage.status === 'Inactive' && !packageIsUnchangedOnExistingBooking) {
       showToast('This package is inactive. Please choose an active package.', 'error');
+      return false;
+    }
+
+    const selectedPackageFlight = getFlightForPackage(formData.packageId);
+    if (selectedPackageFlight?.isCancelled && !packageIsUnchangedOnExistingBooking) {
+      showToast('The selected package uses a cancelled flight. Please choose another package.', 'error');
       return false;
     }
 
@@ -915,22 +1100,20 @@ export default function BookingsView({
 
     setSelectedId(booking.id);
 
+    const effectiveDates = getEffectiveDatesForBooking(booking);
+
     setFormData({
       customerId: booking.customerId || '',
       agentId: booking.agentId || '',
       packageId: booking.packageId || '',
       bookingDate: formatDate(booking.bookingDate),
-      totalPrice:
-        booking.totalPrice === undefined || booking.totalPrice === null
-          ? undefined
-          : Number(booking.totalPrice),
       status: normalizeStatus(booking.status),
       travelers:
         booking.travelers === undefined || booking.travelers === null
           ? undefined
           : Number(booking.travelers),
-      entryDate: formatDate(booking.entryDate),
-      endDate: formatDate(booking.endDate),
+      entryDate: effectiveDates.entryDate,
+      endDate: effectiveDates.endDate,
       paymentReference: cleanText(booking.paymentReference),
       notes: cleanText(booking.notes)
     });
@@ -978,17 +1161,13 @@ export default function BookingsView({
         agentId: updatedBooking.agentId || '',
         packageId: updatedBooking.packageId || '',
         bookingDate: formatDate(updatedBooking.bookingDate),
-        totalPrice:
-          updatedBooking.totalPrice === undefined || updatedBooking.totalPrice === null
-            ? undefined
-            : Number(updatedBooking.totalPrice),
         status: normalizeStatus(updatedBooking.status),
         travelers:
           updatedBooking.travelers === undefined || updatedBooking.travelers === null
             ? undefined
             : Number(updatedBooking.travelers),
-        entryDate: formatDate(updatedBooking.entryDate),
-        endDate: formatDate(updatedBooking.endDate),
+        entryDate: getEffectiveDatesForBooking(updatedBooking).entryDate,
+        endDate: getEffectiveDatesForBooking(updatedBooking).endDate,
         paymentReference: cleanText(updatedBooking.paymentReference),
         notes: cleanText(updatedBooking.notes)
       });
@@ -1008,9 +1187,77 @@ export default function BookingsView({
     }
   };
 
+  const buildCancelledBookingBody = (booking: Booking) => {
+    const effectiveDates = getEffectiveDatesForBooking(booking);
+
+    return {
+      customerId: booking.customerId || null,
+      packageId: booking.packageId || null,
+      agentId: booking.agentId || null,
+      bookingDate: formatDate(booking.bookingDate) || null,
+      status: 'Cancelled',
+      travelersCount: booking.travelers ?? null,
+      entryDate: effectiveDates.entryDate || null,
+      endDate: effectiveDates.endDate || null,
+      paymentReference: cleanText(booking.paymentReference) || null,
+      notes: cleanText(booking.notes) || null
+    };
+  };
+
+  const releaseRoomsForBooking = async (bookingId: string) => {
+    try {
+      const response = await fetchWithTimeout('http://localhost:5000/api/rooms');
+
+      if (!response.ok) {
+        throw new Error(await getResponseErrorMessage(response));
+      }
+
+      const roomsData: DbRoom[] = await response.json();
+      const connectedRooms = roomsData.filter(room => String(room.booking_id || '') === String(bookingId));
+
+      await Promise.all(
+        connectedRooms.map(room =>
+          fetchWithTimeout(`http://localhost:5000/api/rooms/${room.room_id}`, {
+            method: 'PUT',
+            headers: {
+              'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+              hotelId: room.hotel_id || null,
+              roomType: cleanText(room.room_type) || null,
+              pricePerNight: room.price_per_night === null || room.price_per_night === undefined ? null : Number(room.price_per_night),
+              capacity: room.capacity === null || room.capacity === undefined ? null : Number(room.capacity),
+              beds: room.beds === null || room.beds === undefined ? null : Number(room.beds),
+              availabilityStatus: 'Available',
+              bookingId: null
+            })
+          })
+        )
+      );
+
+      return connectedRooms.length;
+    } catch (error) {
+      console.error('Error releasing rooms for cancelled booking:', error);
+      showToast('Booking was cancelled, but connected rooms could not be released automatically. Please check the Rooms screen.', 'error');
+      return 0;
+    }
+  };
+
   const handleDelete = async () => {
     if (!selectedId) {
-      showToast('Choose a booking from the table before deleting.', 'info');
+      showToast('Choose a booking from the table before cancelling.', 'info');
+      return;
+    }
+
+    const bookingToCancel = bookings.find(booking => String(booking.id) === String(selectedId));
+
+    if (!bookingToCancel) {
+      showToast('Selected booking was not found.', 'error');
+      return;
+    }
+
+    if (normalizeStatus(bookingToCancel.status) === 'Cancelled') {
+      showToast('This booking is already cancelled.', 'info');
       return;
     }
 
@@ -1018,37 +1265,100 @@ export default function BookingsView({
       setActionLoading('delete');
 
       const response = await fetchWithTimeout(`http://localhost:5000/api/bookings/${selectedId}`, {
-        method: 'DELETE'
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(buildCancelledBookingBody(bookingToCancel))
       });
 
       if (!response.ok) {
         throw new Error(await getResponseErrorMessage(response));
       }
 
-      setBookings(prev => prev.filter(booking => String(booking.id) !== String(selectedId)));
-      clearForm();
+      const updatedDbBooking: DbBooking = await response.json();
+      const cancelledBooking = mapDbBookingToFrontend(updatedDbBooking);
 
-      showToast(`Booking ${selectedId} deleted successfully.`, 'success');
+      setBookings(prev =>
+        prev.map(booking =>
+          String(booking.id) === String(selectedId) ? cancelledBooking : booking
+        )
+      );
+
+      setSelectedId(cancelledBooking.id);
+      setFormData({
+        customerId: cancelledBooking.customerId || '',
+        agentId: cancelledBooking.agentId || '',
+        packageId: cancelledBooking.packageId || '',
+        bookingDate: formatDate(cancelledBooking.bookingDate),
+        status: normalizeStatus(cancelledBooking.status),
+        travelers:
+          cancelledBooking.travelers === undefined || cancelledBooking.travelers === null
+            ? undefined
+            : Number(cancelledBooking.travelers),
+        entryDate: getEffectiveDatesForBooking(cancelledBooking).entryDate,
+        endDate: getEffectiveDatesForBooking(cancelledBooking).endDate,
+        paymentReference: cleanText(cancelledBooking.paymentReference),
+        notes: cleanText(cancelledBooking.notes)
+      });
+
+      const releasedRoomsCount = await releaseRoomsForBooking(cancelledBooking.id);
+
+      showToast(
+        releasedRoomsCount > 0
+          ? `Booking ${cancelledBooking.id} was marked as cancelled, and ${releasedRoomsCount} connected room(s) were released to Available.`
+          : `Booking ${cancelledBooking.id} was marked as cancelled. No connected rooms needed to be released.`,
+        'success'
+      );
     } catch (error) {
-      console.error('Error deleting booking:', error);
+      console.error('Error cancelling booking:', error);
 
       if (error instanceof DOMException && error.name === 'AbortError') {
-        showToast('The delete action is taking too long. Please try again in a moment.', 'error');
+        showToast('The cancel action is taking too long. Please try again in a moment.', 'error');
       } else {
-        showToast(error instanceof Error ? error.message : 'Booking was not deleted. Please check connected records and try again.', 'error');
+        showToast(error instanceof Error ? error.message : 'Booking was not cancelled. Please check connected records and try again.', 'error');
       }
     } finally {
       setActionLoading(null);
     }
   };
 
-  const handleRefresh = async () => {
-    await loadCustomersFromDatabase();
-    await loadAgentsFromDatabase();
-    await loadPackagesFromDatabase();
-    await loadFlightsFromDatabase();
-    await loadBookingsFromDatabase(true);
-  };
+
+  const customerSelectOptions = useMemo<SelectOption[]>(() => {
+    return customerOptions
+      .map(customer => ({
+        value: String(customer.id),
+        label: `${customer.firstName || ''} ${customer.lastName || ''}`.trim() || `Customer ${customer.id}`,
+        helper: `${customer.email || 'No email'} • Passport: ${customer.passportNumber || 'Not filled'}`
+      }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+  }, [customerOptions]);
+
+  const agentSelectOptions = useMemo<SelectOption[]>(() => {
+    return agentOptions
+      .map(agent => ({
+        value: String(agent.id),
+        label: `${agent.firstName || ''} ${agent.lastName || ''}`.trim() || `Agent ${agent.id}`,
+        helper: `${agent.email || 'No email'} • Active agent`
+      }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+  }, [agentOptions]);
+
+  const packageSelectOptions = useMemo<SelectOption[]>(() => {
+    return packageOptions
+      .map(pkg => {
+        const connectedFlight = pkg.flightId ? flightOptions.find(flight => String(flight.id) === String(pkg.flightId)) : undefined;
+        const isInactive = pkg.status === 'Inactive' || Boolean(connectedFlight?.isCancelled);
+
+        return {
+          value: String(pkg.id),
+          label: `${pkg.packageName || pkg.name || `Package ${pkg.id}`}${pkg.price === undefined || pkg.price === null ? '' : ` ($${Number(pkg.price).toFixed(2)})`}`,
+          helper: `${formatDate(pkg.startDate) || 'No start'} to ${formatDate(pkg.endDate) || 'No end'}${isInactive ? ' • inactive/cancelled flight' : ''}`,
+          disabled: Boolean(isInactive && String(pkg.id) !== String(formData.packageId || ''))
+        };
+      })
+      .sort((a, b) => a.label.localeCompare(b.label));
+  }, [packageOptions, flightOptions, formData.packageId]);
 
   const visibleBookings = hasLoadedFromDb ? bookings : [];
 
@@ -1060,6 +1370,8 @@ export default function BookingsView({
       const agentName = getAgentName(booking.agentId);
       const packageName = getPackageName(booking.packageId);
       const status = normalizeStatus(booking.status);
+      const calculatedPrice = getCalculatedPriceForBooking(booking);
+      const effectiveDates = getEffectiveDatesForBooking(booking);
 
       return {
         booking,
@@ -1067,6 +1379,8 @@ export default function BookingsView({
         customerName,
         agentName,
         packageName,
+        calculatedPrice,
+        effectiveDates,
         status
       };
     });
@@ -1077,13 +1391,15 @@ export default function BookingsView({
       const searchableText = [
         item.rowNumber,
         booking.id,
+        `Booking ${booking.id}`,
+        `Booking ${booking.id}`,
         item.customerName,
         item.packageName,
         item.agentName,
         booking.bookingDate,
-        booking.entryDate,
-        booking.endDate,
-        booking.totalPrice,
+        item.effectiveDates.entryDate,
+        item.effectiveDates.endDate,
+        item.calculatedPrice,
         booking.travelers,
         booking.paymentReference,
         booking.notes,
@@ -1121,13 +1437,13 @@ export default function BookingsView({
           case 'bookingDate':
             return formatDate(booking.bookingDate);
           case 'entryDate':
-            return formatDate(booking.entryDate);
+            return item.effectiveDates.entryDate;
           case 'endDate':
-            return formatDate(booking.endDate);
+            return item.effectiveDates.endDate;
           case 'travelers':
             return Number(booking.travelers ?? 0);
           case 'price':
-            return Number(booking.totalPrice ?? 0);
+            return Number(item.calculatedPrice ?? 0);
           case 'status':
             return item.status.toLowerCase();
           default:
@@ -1151,8 +1467,9 @@ export default function BookingsView({
     sortOption,
     sortDirection,
     customerMap,
-    agentMap,
-    packageMap
+    allAgentMap,
+    allPackageMap,
+    flightMap
   ]);
 
   const totalPages = Math.ceil(processedBookings.length / itemsPerPage) || 1;
@@ -1165,7 +1482,7 @@ export default function BookingsView({
   const confirmedBookings = visibleBookings.filter(booking => normalizeStatus(booking.status) === 'Confirmed').length;
   const pendingBookings = visibleBookings.filter(booking => normalizeStatus(booking.status) === 'Pending').length;
   const cancelledBookings = visibleBookings.filter(booking => normalizeStatus(booking.status) === 'Cancelled').length;
-  const totalRevenue = visibleBookings.reduce((sum, booking) => sum + Number(booking.totalPrice || 0), 0);
+  const totalRevenue = visibleBookings.reduce((sum, booking) => sum + Number(getCalculatedPriceForBooking(booking) || 0), 0);
 
   const handleSearchChange = (value: string) => {
     setSearchQuery(value);
@@ -1274,14 +1591,23 @@ export default function BookingsView({
           </p>
         </div>
 
-        <button
-          onClick={handleRefresh}
-          disabled={actionLoading !== null}
-          className="px-3.5 py-1.5 border border-slate-200 text-slate-700 text-xs font-semibold rounded-xl hover:bg-slate-50 transition cursor-pointer flex items-center space-x-1.5 disabled:opacity-50"
-        >
-          <RefreshCw className="w-3.5 h-3.5" />
-          <span>{actionLoading === 'refresh' ? 'Refreshing...' : 'Refresh DB'}</span>
-        </button>
+        <div className="relative w-full md:w-96">
+          <span className="absolute inset-y-0 left-3 flex items-center pointer-events-none text-gray-400">
+            <Search className="w-4 h-4" />
+          </span>
+
+          <input
+            type="search"
+            placeholder="Search by Booking number, customer, package, agent, dates..."
+            value={searchQuery}
+            onChange={(e) => handleSearchChange(e.target.value)}
+            autoComplete="new-password"
+            autoCorrect="off"
+            autoCapitalize="off"
+            spellCheck={false}
+            className="w-full pl-9 pr-4 py-2 border border-gray-200 bg-white rounded-xl text-xs font-medium focus:ring-2 focus:ring-blue-500 transition outline-none"
+          />
+        </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
@@ -1308,7 +1634,7 @@ export default function BookingsView({
 
         <div className="p-5 bg-white border border-slate-200 rounded-xl shadow-sm">
           <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">
-            Total Revenue
+            Calculated Revenue
           </span>
           <span className="text-2xl font-display font-bold text-slate-900 mt-1 block">
             ${totalRevenue.toFixed(2)}
@@ -1326,7 +1652,7 @@ export default function BookingsView({
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <div className="lg:col-span-8 space-y-4">
+        <div className="lg:col-span-8 lg:order-2 space-y-4">
           <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-slate-800 font-bold text-xs">
@@ -1357,7 +1683,7 @@ export default function BookingsView({
                 <option value="entryDate">Sort by Entry Date</option>
                 <option value="endDate">Sort by End Date</option>
                 <option value="travelers">Sort by Travelers</option>
-                <option value="price">Sort by Price</option>
+                <option value="price">Sort by Calculated Price</option>
                 <option value="status">Sort by Status</option>
               </select>
 
@@ -1376,22 +1702,22 @@ export default function BookingsView({
               >
                 Clear Filters
               </button>
+
+              <button
+                disabled={!selectedId || actionLoading !== null}
+                onClick={handleDelete}
+                className={`px-3 py-1.5 text-xs font-semibold rounded-lg flex items-center space-x-1 border cursor-pointer transition ${
+                  selectedId
+                    ? 'bg-red-50 text-red-700 border-red-200 hover:bg-red-100'
+                    : 'bg-slate-50 text-slate-400 border-slate-100 cursor-not-allowed'
+                }`}
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>{actionLoading === 'delete' ? 'Cancelling...' : 'Cancel Booking'}</span>
+              </button>
             </div>
 
-            <div className="relative w-60">
-              <span className="absolute inset-y-0 left-2.5 flex items-center text-slate-400">
-                <Search className="w-3.5 h-3.5" />
-              </span>
 
-              <input
-                type="search"
-                placeholder="Search bookings..."
-                value={searchQuery}
-                onChange={(e) => handleSearchChange(e.target.value)}
-                autoComplete="new-password"
-                className="pl-8 pr-3 py-1.5 w-full bg-[#f8fafc] border border-slate-200 rounded-xl text-xs font-semibold outline-none focus:bg-white"
-              />
-            </div>
           </div>
 
           <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
@@ -1400,14 +1726,14 @@ export default function BookingsView({
                 <thead className="bg-[#f8fafc] border-b border-slate-200 text-slate-500 font-semibold uppercase text-[10px] tracking-wider sticky top-0 z-10">
                   <tr>
                     <th className="px-5 py-3.5 w-10"></th>
-                    <th className="px-5 py-3.5">#</th>
+                    <th className="px-5 py-3.5">Booking Reference</th>
                     <th className="px-5 py-3.5">Customer</th>
                     <th className="px-5 py-3.5">Vacation Package</th>
                     <th className="px-5 py-3.5">Booking / Stay Dates</th>
                     <th className="px-5 py-3.5">Travelers</th>
-                    <th className="px-5 py-3.5">Pricing</th>
+                    <th className="px-5 py-3.5">Calculated Price</th>
                     <th className="px-5 py-3.5">Agent</th>
-                    <th className="px-5 py-3.5">Payment Ref</th>
+                    <th className="px-5 py-3.5">Payment Reference</th>
                     <th className="px-5 py-3.5">Notes</th>
                     <th className="px-5 py-3.5 text-right">Status</th>
                   </tr>
@@ -1450,14 +1776,11 @@ export default function BookingsView({
                         </td>
 
                         <td className="px-5 py-4 text-slate-500 font-bold">
-                          {highlightSearch(item.rowNumber)}
+                          {highlightSearch(`Booking ${booking.id}`)}
                         </td>
 
                         <td className="px-5 py-4 font-semibold text-slate-900">
                           {highlightSearch(item.customerName)}
-                          <div className="text-[10px] text-slate-400 font-mono mt-0.5">
-                            Booking No. {highlightSearch(booking.id)}
-                          </div>
                         </td>
 
                         <td className="px-5 py-4 text-blue-600 font-semibold">
@@ -1471,9 +1794,9 @@ export default function BookingsView({
                           </div>
                           <div className="text-[9px] text-blue-600 font-bold mt-1">
                             Stay:{' '}
-                            {highlightSearch(formatDate(booking.entryDate) || 'Not filled')}{' '}
+                            {highlightSearch(item.effectiveDates.entryDate || 'Not filled')}{' '}
                             to{' '}
-                            {highlightSearch(formatDate(booking.endDate) || 'Not filled')}
+                            {highlightSearch(item.effectiveDates.endDate || 'Not filled')}
                           </div>
                         </td>
 
@@ -1484,9 +1807,9 @@ export default function BookingsView({
                         </td>
 
                         <td className="px-5 py-4 font-bold text-slate-900">
-                          {booking.totalPrice === undefined || booking.totalPrice === null
+                          {item.calculatedPrice === undefined || item.calculatedPrice === null
                             ? 'Not filled'
-                            : `$${Number(booking.totalPrice).toFixed(2)}`}
+                            : `$${Number(item.calculatedPrice).toFixed(2)}`}
                         </td>
 
                         <td className="px-5 py-4 text-slate-500">
@@ -1566,7 +1889,7 @@ export default function BookingsView({
           </div>
         </div>
 
-        <div className="lg:col-span-4 bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-4">
+        <div className="lg:col-span-4 lg:order-1 bg-white rounded-2xl border border-gray-100 shadow-xs p-6 space-y-4">
           <div className="pb-3 border-b border-slate-100 flex justify-between items-center">
             <span className="font-semibold text-sm text-slate-800 flex items-center space-x-1.5">
               <Calendar className="w-4.5 h-4.5 text-blue-600" />
@@ -1577,7 +1900,7 @@ export default function BookingsView({
               onClick={clearForm}
               className="text-[10px] text-blue-600 hover:underline font-bold uppercase cursor-pointer"
             >
-              Clear
+              Add New Booking
             </button>
           </div>
 
@@ -1589,7 +1912,7 @@ export default function BookingsView({
 
           {selectedId && (
             <div className="text-[11px] bg-blue-50 border border-blue-100 text-blue-700 rounded-lg px-3 py-2 font-semibold">
-              Update mode. Click the same row again or Clear to cancel selection.
+              Update mode. Click the same row again or Add New Booking to cancel selection.
             </div>
           )}
 
@@ -1598,19 +1921,13 @@ export default function BookingsView({
               Customer Client
             </label>
 
-            <select
-              name="customerId"
-              value={formData.customerId || ''}
-              onChange={handleInputChange}
-              className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 bg-white focus:border-blue-500 outline-none"
-            >
-              <option value="">Select Customer</option>
-              {customerOptions.map(customer => (
-                <option key={customer.id} value={customer.id}>
-                  {customer.firstName} {customer.lastName}
-                </option>
-              ))}
-            </select>
+            <SearchableSelect
+              value={String(formData.customerId || '')}
+              onChange={(value) => handleInputChange({ target: { name: 'customerId', value } } as React.ChangeEvent<HTMLSelectElement>)}
+              options={customerSelectOptions}
+              placeholder="Select Customer"
+              searchPlaceholder="Search customer by name, email or passport..."
+            />
           </div>
 
           <div>
@@ -1618,19 +1935,13 @@ export default function BookingsView({
               Assigned Agent
             </label>
 
-            <select
-              name="agentId"
-              value={formData.agentId || ''}
-              onChange={handleInputChange}
-              className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 bg-white focus:border-blue-500 outline-none"
-            >
-              <option value="">Select Agent Representative</option>
-              {agentOptions.map(agent => (
-                <option key={agent.id} value={agent.id}>
-                  {agent.firstName} {agent.lastName}
-                </option>
-              ))}
-            </select>
+            <SearchableSelect
+              value={String(formData.agentId || '')}
+              onChange={(value) => handleInputChange({ target: { name: 'agentId', value } } as React.ChangeEvent<HTMLSelectElement>)}
+              options={agentSelectOptions}
+              placeholder="Select Agent Representative"
+              searchPlaceholder="Search active agent..."
+            />
           </div>
 
           <div>
@@ -1638,19 +1949,13 @@ export default function BookingsView({
               Vacation Package
             </label>
 
-            <select
-              name="packageId"
-              value={formData.packageId || ''}
-              onChange={handleInputChange}
-              className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 bg-white focus:border-blue-500 outline-none"
-            >
-              <option value="">Select Package</option>
-              {packageOptions.map(pkg => (
-                <option key={pkg.id} value={pkg.id}>
-                  {pkg.packageName || pkg.name} {pkg.price === undefined || pkg.price === null ? '' : `($${Number(pkg.price).toFixed(2)})`}
-                </option>
-              ))}
-            </select>
+            <SearchableSelect
+              value={String(formData.packageId || '')}
+              onChange={(value) => handleInputChange({ target: { name: 'packageId', value } } as React.ChangeEvent<HTMLSelectElement>)}
+              options={packageSelectOptions}
+              placeholder="Select Package"
+              searchPlaceholder="Search active package..."
+            />
 
             <p className={`text-[10px] mt-1 font-semibold ${
               getBestDatesForPackage(formData.packageId).source === 'missing'
@@ -1678,17 +1983,17 @@ export default function BookingsView({
 
             <div>
               <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">
-                Total Price ($)
+                Calculated Price
               </label>
 
-              <input
-                type="number"
-                name="totalPrice"
-                value={formData.totalPrice ?? ''}
-                onChange={handleInputChange}
-                placeholder="Optional"
-                className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 focus:border-blue-500 bg-white outline-none"
-              />
+              <div className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs font-bold text-slate-700 bg-slate-50">
+                {currentCalculatedPrice === undefined
+                  ? 'Choose package and travelers'
+                  : `$${currentCalculatedPrice.toFixed(2)}`}
+              </div>
+              <p className="text-[10px] text-slate-400 font-semibold mt-1">
+                Calculated only: package price × travelers. Not saved in bookings.
+              </p>
             </div>
           </div>
 
@@ -1812,17 +2117,7 @@ export default function BookingsView({
               {actionLoading === 'update' ? 'Updating...' : 'Update Booking'}
             </button>
 
-            <button
-              disabled={!selectedId || actionLoading !== null}
-              onClick={handleDelete}
-              className={`w-full border text-center rounded-lg py-2 text-xs font-bold transition cursor-pointer ${
-                selectedId
-                  ? 'border-red-200 bg-red-50 text-red-600 hover:bg-red-100/60'
-                  : 'border-slate-100 bg-slate-50 text-slate-400 cursor-not-allowed'
-              }`}
-            >
-              {actionLoading === 'delete' ? 'Deleting...' : 'Delete Booking'}
-            </button>
+
           </div>
         </div>
       </div>

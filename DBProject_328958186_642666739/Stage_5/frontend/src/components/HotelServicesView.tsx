@@ -2,10 +2,10 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Search,
   Plus,
-  RefreshCw,
   Building,
   Sparkles,
-  Link2
+  Link2,
+  Trash2
 } from 'lucide-react';
 import { HotelService, Hotel, Service } from '../types';
 
@@ -45,8 +45,10 @@ type DbService = {
 };
 
 type ActionLoading = null | 'refresh' | 'add' | 'update' | 'delete';
+type TierFilter = 'All' | 'Premium' | 'Regular';
 
 const MAX_SEARCH_RESULTS = 100;
+const ITEMS_PER_PAGE = 500;
 
 export default function HotelServicesView({
   hotelServices,
@@ -73,10 +75,15 @@ export default function HotelServicesView({
   const [showServiceResults, setShowServiceResults] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [tierFilter, setTierFilter] = useState<TierFilter>('All');
+
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [toastType, setToastType] = useState<'success' | 'error' | 'info'>('info');
   const [actionLoading, setActionLoading] = useState<ActionLoading>(null);
   const [hasLoadedFromDb, setHasLoadedFromDb] = useState(false);
+
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageInput, setPageInput] = useState('');
 
   const cleanText = (value: string | null | undefined) => {
     return value ? value.trim() : '';
@@ -329,7 +336,8 @@ export default function HotelServicesView({
       const hotelName = getHotelName(link.hotelId);
       const serviceName = getServiceName(link.serviceId);
       const price = getServicePrice(link.serviceId);
-      const premiumText = getServicePremium(link.serviceId) ? 'premium' : 'regular';
+      const isPremium = getServicePremium(link.serviceId);
+      const premiumText = isPremium ? 'premium' : 'regular';
 
       const searchText = [
         hotelName,
@@ -340,9 +348,26 @@ export default function HotelServicesView({
         .join(' ')
         .toLowerCase();
 
-      return searchText.includes(search);
+      const matchesSearch = searchText.includes(search);
+      const matchesTier =
+        tierFilter === 'All' ||
+        (tierFilter === 'Premium' && isPremium) ||
+        (tierFilter === 'Regular' && !isPremium);
+
+      return matchesSearch && matchesTier;
     });
-  }, [visibleHotelServices, searchQuery, hotelMap, serviceMap]);
+  }, [visibleHotelServices, searchQuery, tierFilter, hotelMap, serviceMap]);
+
+  const totalLinks = visibleHotelServices.length;
+  const hotelsLinked = new Set(visibleHotelServices.map(link => String(link.hotelId))).size;
+  const servicesLinked = new Set(visibleHotelServices.map(link => String(link.serviceId))).size;
+  const premiumLinks = visibleHotelServices.filter(link => getServicePremium(link.serviceId)).length;
+
+  const totalPages = Math.ceil(filteredHotelServices.length / ITEMS_PER_PAGE) || 1;
+  const safeCurrentPage = Math.min(currentPage, totalPages);
+  const indexOfLastLink = safeCurrentPage * ITEMS_PER_PAGE;
+  const indexOfFirstLink = indexOfLastLink - ITEMS_PER_PAGE;
+  const currentHotelServices = filteredHotelServices.slice(indexOfFirstLink, indexOfLastLink);
 
   const clearForm = () => {
     setFormData(emptyForm);
@@ -357,6 +382,9 @@ export default function HotelServicesView({
 
   const clearFilters = () => {
     setSearchQuery('');
+    setTierFilter('All');
+    setCurrentPage(1);
+    setPageInput('');
     showToast('Filters cleared.', 'info');
   };
 
@@ -381,12 +409,12 @@ export default function HotelServicesView({
 
   const validateForm = () => {
     if (!formData.hotelId) {
-      showToast('Please choose a hotel.', 'error');
+      showToast('Hotel is required. Choose a hotel from the list.', 'error');
       return false;
     }
 
     if (!formData.serviceId) {
-      showToast('Please choose a service.', 'error');
+      showToast('Service is required. Choose a service from the list.', 'error');
       return false;
     }
 
@@ -462,7 +490,7 @@ export default function HotelServicesView({
     }
   };
 
-  const loadHotelServicesFromDatabase = async (showSuccessMessage = false) => {
+  const loadHotelServicesFromDatabase = async () => {
     try {
       setActionLoading('refresh');
 
@@ -478,10 +506,8 @@ export default function HotelServicesView({
       setHotelServices(mappedLinks);
       setHasLoadedFromDb(true);
       clearForm();
-
-      if (showSuccessMessage) {
-        showToast('Hotel-service links refreshed from database.', 'success');
-      }
+      setCurrentPage(1);
+      setPageInput('');
     } catch (error) {
       console.error('Error loading hotel-service links:', error);
       setHasLoadedFromDb(true);
@@ -499,13 +525,13 @@ export default function HotelServicesView({
   useEffect(() => {
     loadHotelsFromDatabase();
     loadServicesFromDatabase();
-    loadHotelServicesFromDatabase(false);
+    loadHotelServicesFromDatabase();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handleConnect = async () => {
     if (selectedId) {
-      showToast('You are editing an existing link. Click Clear before adding a new one.', 'info');
+      showToast('You are editing an existing link. Click Add New Link before adding a new one.', 'info');
       return;
     }
 
@@ -533,15 +559,17 @@ export default function HotelServicesView({
 
       setHotelServices(prev => [newLink, ...prev]);
       clearForm();
+      setCurrentPage(1);
+      setPageInput('');
 
-      showToast('Service linked to hotel successfully.', 'success');
+      showToast('Service connected to hotel successfully.', 'success');
     } catch (error) {
       console.error('Error linking service to hotel:', error);
 
       if (error instanceof DOMException && error.name === 'AbortError') {
         showToast('The action is taking too long. Please try again in a moment.', 'error');
       } else {
-        showToast(error instanceof Error ? error.message : 'Service was not linked to hotel. Please check the details and try again.', 'error');
+        showToast(error instanceof Error ? error.message : 'Service was not connected to hotel. Please check the details and try again.', 'error');
       }
     } finally {
       setActionLoading(null);
@@ -573,8 +601,11 @@ export default function HotelServicesView({
   };
 
   const handleUpdate = async () => {
+    setShowHotelResults(false);
+    setShowServiceResults(false);
+
     if (!selectedId || !originalHotelId || !originalServiceId) {
-      showToast('Choose a link from the table first.', 'info');
+      showToast('Choose a hotel-service link from the table first.', 'info');
       return;
     }
 
@@ -635,7 +666,7 @@ export default function HotelServicesView({
 
   const handleUnlink = async () => {
     if (!selectedId || !originalHotelId || !originalServiceId) {
-      showToast('Choose a link from the table before unlinking.', 'info');
+      showToast('Choose a hotel-service link from the table before removing it.', 'info');
       return;
     }
 
@@ -659,24 +690,68 @@ export default function HotelServicesView({
 
       clearForm();
 
-      showToast('Service unlinked from hotel successfully.', 'success');
+      showToast('The service was removed from this hotel. The hotel and the service still exist.', 'success');
     } catch (error) {
       console.error('Error unlinking service from hotel:', error);
 
       if (error instanceof DOMException && error.name === 'AbortError') {
-        showToast('The unlink action is taking too long. Please try again in a moment.', 'error');
+        showToast('The remove action is taking too long. Please try again in a moment.', 'error');
       } else {
-        showToast(error instanceof Error ? error.message : 'Service was not unlinked from hotel. Please check connected records and try again.', 'error');
+        showToast(error instanceof Error ? error.message : 'Service was not removed from hotel. Please check connected records and try again.', 'error');
       }
     } finally {
       setActionLoading(null);
     }
   };
 
-  const handleRefresh = async () => {
-    await loadHotelsFromDatabase();
-    await loadServicesFromDatabase();
-    await loadHotelServicesFromDatabase(true);
+  const handleSearchChange = (value: string) => {
+    setSearchQuery(value);
+    setCurrentPage(1);
+    setPageInput('');
+  };
+
+  const handleTierFilterChange = (value: TierFilter) => {
+    setTierFilter(value);
+    setCurrentPage(1);
+    setPageInput('');
+  };
+
+  const goToPage = () => {
+    const wantedPage = Number(pageInput);
+
+    if (!wantedPage || wantedPage < 1 || wantedPage > totalPages) {
+      showToast(`Page must be between 1 and ${totalPages}.`, 'error');
+      return;
+    }
+
+    setCurrentPage(wantedPage);
+  };
+
+  const highlightSearch = (value: string | number | undefined | null) => {
+    const text = value === null || value === undefined || value === '' ? 'Not filled' : String(value);
+
+    if (!searchQuery.trim()) {
+      return text;
+    }
+
+    const search = searchQuery.trim();
+    const lowerText = text.toLowerCase();
+    const lowerSearch = search.toLowerCase();
+    const index = lowerText.indexOf(lowerSearch);
+
+    if (index === -1) {
+      return text;
+    }
+
+    return (
+      <>
+        {text.substring(0, index)}
+        <mark className="bg-yellow-200 px-0.5 rounded">
+          {text.substring(index, index + search.length)}
+        </mark>
+        {text.substring(index + search.length)}
+      </>
+    );
   };
 
   return (
@@ -693,25 +768,50 @@ export default function HotelServicesView({
             Hotel Services
           </h1>
           <p className="text-gray-500 text-xs mt-1">
-            Link existing hotel records with existing service records from PostgreSQL.
+            Connect hotels with services from PostgreSQL. Removing here only deletes the link, not the hotel or service.
           </p>
         </div>
 
-        <div className="relative w-64 mr-2">
-          <span className="absolute inset-y-0 left-2.5 flex items-center text-gray-400">
-            <Search className="w-3.5 h-3.5" />
+        <div className="relative w-full md:w-96">
+          <span className="absolute inset-y-0 left-3 flex items-center pointer-events-none text-gray-400">
+            <Search className="w-4 h-4" />
           </span>
 
           <input
             type="search"
             name="hotel-service-search-box"
             id="hotel-service-search-box"
-            placeholder="Search existing links..."
+            placeholder="Search by hotel, service, price or tier..."
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            onChange={(e) => handleSearchChange(e.target.value)}
             autoComplete="new-password"
-            className="pl-8 pr-3 py-1.5 w-full bg-white border border-gray-200 rounded-xl text-xs font-medium focus:ring-1 focus:ring-blue-500 outline-none"
+            autoCorrect="off"
+            autoCapitalize="off"
+            spellCheck={false}
+            className="w-full pl-9 pr-4 py-2 border border-gray-200 bg-white rounded-xl text-xs font-medium focus:ring-2 focus:ring-blue-500 transition outline-none"
           />
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <div className="bg-white rounded-xl border border-gray-100 p-4">
+          <div className="text-[10px] text-gray-400 font-bold uppercase">Total Links</div>
+          <div className="text-xl font-bold text-gray-900 mt-1">{totalLinks}</div>
+        </div>
+
+        <div className="bg-white rounded-xl border border-gray-100 p-4">
+          <div className="text-[10px] text-gray-400 font-bold uppercase">Hotels Linked</div>
+          <div className="text-xl font-bold text-gray-900 mt-1">{hotelsLinked}</div>
+        </div>
+
+        <div className="bg-white rounded-xl border border-gray-100 p-4">
+          <div className="text-[10px] text-gray-400 font-bold uppercase">Services Linked</div>
+          <div className="text-xl font-bold text-gray-900 mt-1">{servicesLinked}</div>
+        </div>
+
+        <div className="bg-white rounded-xl border border-gray-100 p-4">
+          <div className="text-[10px] text-gray-400 font-bold uppercase">Premium Links</div>
+          <div className="text-xl font-bold text-gray-900 mt-1">{premiumLinks}</div>
         </div>
       </div>
 
@@ -720,29 +820,29 @@ export default function HotelServicesView({
           <div className="pb-2 border-b border-gray-50 flex justify-between items-center">
             <span className="font-semibold text-sm text-gray-800 flex items-center space-x-1.5">
               <Link2 className="w-4.5 h-4.5 text-blue-600" />
-              <span>Junction Link Builder</span>
+              <span>Hotel Service Link</span>
             </span>
 
             <button onClick={clearForm} className="text-[10px] text-blue-600 hover:underline font-bold uppercase cursor-pointer">
-              Clear
+              Add New Link
             </button>
           </div>
 
           {!selectedId && (
             <div className="text-[11px] bg-slate-50 border border-slate-100 text-slate-500 rounded-lg px-3 py-2 font-semibold">
-              New link mode. Search across all existing hotels and all existing services, then connect them.
+              New link mode. Choose one hotel and one service, then connect them.
             </div>
           )}
 
           {selectedId && (
             <div className="text-[11px] bg-blue-50 border border-blue-100 text-blue-700 rounded-lg px-3 py-2 font-semibold">
-              Update mode. You can change only the selected hotel-service link. Service tier and price are managed in the Services Catalog screen.
+              Update mode. Change the hotel or service, then click Update Link.
             </div>
           )}
 
           <div className="relative">
             <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1">
-              Target Property / Hotel
+              Hotel
             </label>
 
             <div className="relative">
@@ -760,6 +860,7 @@ export default function HotelServicesView({
                   }));
                 }}
                 onFocus={() => setShowHotelResults(true)}
+                onBlur={() => window.setTimeout(() => setShowHotelResults(false), 150)}
                 placeholder={`Search all ${hotelOptions.length} hotels...`}
                 autoComplete="new-password"
                 className="w-full pl-8 pr-3 py-2 border border-gray-200 rounded-lg text-xs font-semibold text-gray-700 bg-white focus:border-blue-500 outline-none"
@@ -778,6 +879,7 @@ export default function HotelServicesView({
                       <button
                         key={hotel.id}
                         type="button"
+                        onMouseDown={(e) => e.preventDefault()}
                         onClick={() => selectHotel(hotel)}
                         className="w-full text-left px-3 py-2 hover:bg-blue-50 border-b border-gray-50 last:border-b-0"
                       >
@@ -798,7 +900,7 @@ export default function HotelServicesView({
 
                 {hotelOptions.length > MAX_SEARCH_RESULTS && (
                   <div className="px-3 py-2 text-[10px] text-slate-400 bg-slate-50 border-t border-slate-100">
-                    Showing up to {MAX_SEARCH_RESULTS} results. Type more letters to find a specific hotel from all {hotelOptions.length} hotels.
+                    Showing up to {MAX_SEARCH_RESULTS} results. Type more letters to search all hotels.
                   </div>
                 )}
               </div>
@@ -813,7 +915,7 @@ export default function HotelServicesView({
 
           <div className="relative">
             <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1">
-              Service Offering Available
+              Service
             </label>
 
             <div className="relative">
@@ -831,6 +933,7 @@ export default function HotelServicesView({
                   }));
                 }}
                 onFocus={() => setShowServiceResults(true)}
+                onBlur={() => window.setTimeout(() => setShowServiceResults(false), 150)}
                 placeholder={`Search all ${serviceOptions.length} services...`}
                 autoComplete="new-password"
                 className="w-full pl-8 pr-3 py-2 border border-gray-200 rounded-lg text-xs font-semibold text-gray-700 bg-white focus:border-blue-500 outline-none"
@@ -848,6 +951,7 @@ export default function HotelServicesView({
                       <button
                         key={service.id}
                         type="button"
+                        onMouseDown={(e) => e.preventDefault()}
                         onClick={() => selectService(service)}
                         className="w-full text-left px-3 py-2 hover:bg-blue-50 border-b border-gray-50 last:border-b-0"
                       >
@@ -868,7 +972,7 @@ export default function HotelServicesView({
 
                 {serviceOptions.length > MAX_SEARCH_RESULTS && (
                   <div className="px-3 py-2 text-[10px] text-slate-400 bg-slate-50 border-t border-slate-100">
-                    Showing up to {MAX_SEARCH_RESULTS} results. Type more letters to find a specific service from all {serviceOptions.length} services.
+                    Showing up to {MAX_SEARCH_RESULTS} results. Type more letters to search all services.
                   </div>
                 )}
               </div>
@@ -881,7 +985,7 @@ export default function HotelServicesView({
             )}
 
             <p className="text-[10px] text-slate-400 font-semibold mt-1">
-              Service tier and price come from the Services Catalog and cannot be edited in this link screen.
+              Service tier and price come from the Services Catalog screen.
             </p>
           </div>
 
@@ -906,28 +1010,31 @@ export default function HotelServicesView({
             >
               {actionLoading === 'update' ? 'Updating...' : 'Update Link'}
             </button>
-
-            <button
-              disabled={!selectedId || actionLoading !== null}
-              onClick={handleUnlink}
-              className={`w-full border text-center rounded-lg py-2 text-xs font-bold transition cursor-pointer ${
-                selectedId
-                  ? 'border-red-200 bg-red-50 text-red-600 hover:bg-red-100'
-                  : 'border-gray-100 bg-gray-50 text-gray-400 cursor-not-allowed'
-              }`}
-            >
-              {actionLoading === 'delete' ? 'Unlinking...' : 'Unlink Service'}
-            </button>
           </div>
         </div>
 
         <div className="lg:col-span-8 space-y-4">
           <div className="bg-white p-4 rounded-xl border border-gray-100 shadow-xs flex flex-wrap items-center justify-between gap-3">
-            <span className="font-semibold text-xs text-gray-700 font-display">
-              Active Amenity Mappings ({filteredHotelServices.length})
-            </span>
+            <div className="flex flex-col">
+              <span className="font-semibold text-xs text-gray-700 font-display">
+                Hotel-Service Links ({filteredHotelServices.length})
+              </span>
+              <span className="text-[10px] text-gray-400 mt-1">
+                Removing a row only removes the connection. Hotels and services remain saved.
+              </span>
+            </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={tierFilter}
+                onChange={(e) => handleTierFilterChange(e.target.value as TierFilter)}
+                className="px-3 py-1.5 border border-gray-200 rounded-lg text-xs font-semibold bg-white text-gray-600 outline-none cursor-pointer"
+              >
+                <option value="All">All Tiers</option>
+                <option value="Premium">Premium Only</option>
+                <option value="Regular">Regular Only</option>
+              </select>
+
               <button
                 onClick={clearFilters}
                 className="px-3 py-1.5 border border-blue-200 rounded-lg text-xs font-semibold bg-white text-blue-700 hover:bg-blue-50"
@@ -936,12 +1043,16 @@ export default function HotelServicesView({
               </button>
 
               <button
-                onClick={handleRefresh}
-                disabled={actionLoading !== null}
-                className="p-1 px-2.5 border border-gray-200 rounded-lg text-xs font-semibold hover:bg-gray-50 transition cursor-pointer flex items-center space-x-1 disabled:opacity-50"
+                disabled={!selectedId || actionLoading !== null}
+                onClick={handleUnlink}
+                className={`px-3 py-1.5 text-xs font-semibold rounded-lg flex items-center space-x-1 border cursor-pointer transition ${
+                  selectedId
+                    ? 'bg-red-50 text-red-700 border-red-200 hover:bg-red-100'
+                    : 'bg-gray-50 text-gray-400 border-gray-100 cursor-not-allowed'
+                }`}
               >
-                <RefreshCw className="w-3 h-3" />
-                <span>{actionLoading === 'refresh' ? 'Refreshing...' : 'Refresh DB'}</span>
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>{actionLoading === 'delete' ? 'Removing...' : 'Remove Selected Link'}</span>
               </button>
             </div>
           </div>
@@ -953,8 +1064,8 @@ export default function HotelServicesView({
                   <tr>
                     <th className="px-5 py-3 w-10"></th>
                     <th className="px-5 py-3">#</th>
-                    <th className="px-5 py-3">Hotel Name</th>
-                    <th className="px-5 py-3">Service Name</th>
+                    <th className="px-5 py-3">Hotel</th>
+                    <th className="px-5 py-3">Service</th>
                     <th className="px-5 py-3 text-center">Tier</th>
                     <th className="px-5 py-3 text-right">Service Price</th>
                   </tr>
@@ -969,10 +1080,11 @@ export default function HotelServicesView({
                     </tr>
                   )}
 
-                  {hasLoadedFromDb && filteredHotelServices.map((link, index) => {
+                  {hasLoadedFromDb && currentHotelServices.map((link, index) => {
                     const isSelected = selectedId === link.id;
                     const servicePrice = getServicePrice(link.serviceId);
                     const isPremium = getServicePremium(link.serviceId);
+                    const tierText = isPremium ? 'Premium' : 'Regular';
 
                     return (
                       <tr
@@ -998,20 +1110,20 @@ export default function HotelServicesView({
                         </td>
 
                         <td className="px-5 py-4 font-bold text-gray-500">
-                          {index + 1}
+                          {indexOfFirstLink + index + 1}
                         </td>
 
                         <td className="px-5 py-4 font-semibold text-gray-900">
                           <div className="flex items-center space-x-1.5">
                             <Building className="w-3.5 h-3.5 text-gray-400" />
-                            <span>{getHotelName(link.hotelId)}</span>
+                            <span>{highlightSearch(getHotelName(link.hotelId))}</span>
                           </div>
                         </td>
 
                         <td className="px-5 py-4 text-blue-600 font-bold">
                           <div className="flex items-center space-x-1.5">
                             <Sparkles className="w-3.5 h-3.5 text-blue-400 mt-0.5" />
-                            <span>{getServiceName(link.serviceId)}</span>
+                            <span>{highlightSearch(getServiceName(link.serviceId))}</span>
                           </div>
                         </td>
 
@@ -1021,18 +1133,18 @@ export default function HotelServicesView({
                               ? 'bg-amber-100 text-amber-800 border border-amber-200'
                               : 'bg-gray-100 text-gray-600'
                           }`}>
-                            {isPremium ? 'Premium' : 'Regular'}
+                            {highlightSearch(tierText)}
                           </span>
                         </td>
 
                         <td className="px-5 py-4 text-right font-extrabold text-blue-600">
-                          {servicePrice === undefined ? 'Not filled' : `$${servicePrice.toFixed(2)}`}
+                          {highlightSearch(servicePrice === undefined ? 'Not filled' : `$${servicePrice.toFixed(2)}`)}
                         </td>
                       </tr>
                     );
                   })}
 
-                  {hasLoadedFromDb && filteredHotelServices.length === 0 && (
+                  {hasLoadedFromDb && currentHotelServices.length === 0 && (
                     <tr>
                       <td colSpan={6} className="text-center py-10 text-gray-400">
                         No hotel-service links found.
@@ -1043,14 +1155,51 @@ export default function HotelServicesView({
               </table>
             </div>
 
-            <div className="p-4 border-t border-gray-50 flex items-center justify-between text-[11px] text-gray-500 font-medium">
+            <div className="p-4 border-t border-gray-50 flex flex-wrap items-center justify-between gap-3 text-[11px] text-gray-500 font-medium">
               <span>
-                Showing {filteredHotelServices.length} of {visibleHotelServices.length} entries
+                Showing {filteredHotelServices.length === 0 ? 0 : indexOfFirstLink + 1} - {Math.min(indexOfLastLink, filteredHotelServices.length)} of {filteredHotelServices.length} entries
               </span>
 
-              <div className="flex items-center space-x-1">
-                <button className="px-2.5 py-1 border border-gray-200 rounded bg-white">
-                  1
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="px-3 py-1 border border-gray-200 rounded-md bg-white">
+                  {ITEMS_PER_PAGE} rows per page
+                </span>
+
+                <button
+                  disabled={safeCurrentPage === 1}
+                  onClick={() => setCurrentPage(page => Math.max(1, page - 1))}
+                  className="px-2.5 py-1 border border-gray-200 rounded-md bg-white hover:bg-gray-50 transition cursor-pointer disabled:opacity-40"
+                >
+                  Prev
+                </button>
+
+                <span className="px-3 py-1 border border-gray-200 rounded-md bg-white">
+                  Page {safeCurrentPage} / {totalPages}
+                </span>
+
+                <button
+                  disabled={safeCurrentPage === totalPages}
+                  onClick={() => setCurrentPage(page => Math.min(totalPages, page + 1))}
+                  className="px-2.5 py-1 border border-gray-200 rounded-md bg-white hover:bg-gray-50 transition cursor-pointer disabled:opacity-40"
+                >
+                  Next
+                </button>
+
+                <input
+                  type="number"
+                  min="1"
+                  max={totalPages}
+                  value={pageInput}
+                  onChange={(e) => setPageInput(e.target.value)}
+                  placeholder="Page"
+                  className="w-20 px-2 py-1 border border-gray-200 rounded-md outline-none text-xs"
+                />
+
+                <button
+                  onClick={goToPage}
+                  className="px-3 py-1 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition cursor-pointer"
+                >
+                  Go
                 </button>
               </div>
             </div>

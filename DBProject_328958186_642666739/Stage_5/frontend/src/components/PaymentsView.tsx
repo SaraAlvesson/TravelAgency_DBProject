@@ -2,11 +2,11 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   CreditCard,
   Search,
-  RefreshCw,
   CheckCircle,
   TrendingDown,
   ShieldCheck,
-  Plus
+  Plus,
+  Trash2
 } from 'lucide-react';
 import { Payment, Booking, Customer, VacationPackage } from '../types';
 
@@ -117,6 +117,11 @@ export default function PaymentsView({
   const [actionLoading, setActionLoading] = useState<ActionLoading>(null);
   const [hasLoadedFromDb, setHasLoadedFromDb] = useState(false);
 
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageInput, setPageInput] = useState('');
+
+  const itemsPerPage = 500;
+
   const cleanText = (value: string | null | undefined) => {
     return value ? value.trim() : '';
   };
@@ -201,7 +206,7 @@ export default function PaymentsView({
         lowerMessage.includes('unique') ||
         lowerMessage.includes('already exists')
       ) {
-        return 'This payment reference already exists. Please use a different reference code.';
+        return 'This payment reference already exists. Please use a different reference.';
       }
 
       if (
@@ -236,7 +241,11 @@ export default function PaymentsView({
         return 'The action cannot be completed because it does not match the payment rules. Please check the booking, amount and status.';
       }
 
-      return 'The action could not be completed. Please check the payment details and try again.';
+      if (lowerMessage.includes('payment_method') || lowerMessage.includes('not-null') || lowerMessage.includes('not null')) {
+        return 'Payment method is optional here. The form will save it as Not filled when no method is selected.';
+      }
+
+      return 'The action could not be completed. Please check the required fields: booking, amount, payment date and payment status.';
     } catch {
       return 'The action could not be completed. Please try again.';
     }
@@ -413,10 +422,12 @@ export default function PaymentsView({
       ? pkg.packageName || pkg.name || 'Unknown package'
       : 'Unknown package';
 
+    const travelers = booking.travelers === null || booking.travelers === undefined ? undefined : Number(booking.travelers);
+    const packagePrice = pkg?.price === null || pkg?.price === undefined ? undefined : Number(pkg?.price);
     const bookingAmount =
-      booking.totalPrice === null || booking.totalPrice === undefined
+      travelers === undefined || packagePrice === undefined
         ? undefined
-        : Number(booking.totalPrice);
+        : packagePrice * travelers;
 
     return {
       customerName: customerName || 'Unnamed customer',
@@ -428,37 +439,67 @@ export default function PaymentsView({
 
   const selectedBookingDetails = getBookingDetails(formData.bookingId);
 
-  const bookingSearchResults = useMemo(() => {
-    const search = bookingSearchQuery.toLowerCase().trim();
+  const normalizeBookingSearchValue = (value: string) => {
+    return value
+      .toLowerCase()
+      .replace(/booking/g, ' ')
+      .replace(/#/g, ' ')
+      .replace(/[-–—]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  };
 
-    if (!search) {
-      return bookingOptions.slice(0, 50);
-    }
+  const bookingSearchResults = useMemo(() => {
+    const rawSearch = bookingSearchQuery.trim();
+    const normalizedSearch = normalizeBookingSearchValue(rawSearch);
+    const searchTokens = normalizedSearch.split(' ').filter(Boolean);
 
     return bookingOptions
       .filter(booking => {
-        const details = getBookingDetails(booking.id);
+        const sameBookingAsSelectedPayment = Boolean(selectedId) && String(booking.id) === String(formData.bookingId || '');
+        const alreadyHasPayment = payments.some(payment => {
+          const sameBooking = String(payment.bookingId || '') === String(booking.id);
+          const differentPayment = String(payment.id) !== String(selectedId);
+          return sameBooking && differentPayment;
+        });
 
-        const text = [
+        if (alreadyHasPayment && !sameBookingAsSelectedPayment) {
+          return false;
+        }
+
+        if (searchTokens.length === 0) {
+          return true;
+        }
+
+        const details = getBookingDetails(booking.id);
+        const bookingLabel = `Booking ${booking.id}`;
+
+        const searchableText = normalizeBookingSearchValue([
           booking.id,
+          bookingLabel,
+          details.bookingLabel,
           details.customerName,
           details.packageName,
           booking.bookingDate,
           booking.entryDate,
           booking.endDate,
-          booking.totalPrice,
+          details.bookingAmount,
           booking.status
-        ]
-          .join(' ')
-          .toLowerCase();
+        ].join(' '));
 
-        return text.includes(search);
+        return searchTokens.every(token => searchableText.includes(token));
       })
       .slice(0, 50);
-  }, [bookingOptions, bookingSearchQuery, bookingMap, customerMap, packageMap]);
+  }, [bookingOptions, bookingSearchQuery, bookingMap, customerMap, packageMap, payments, selectedId, formData.bookingId]);
 
   const clearForm = () => {
-    setFormData(emptyForm);
+    const newReference = createReferenceCode();
+
+    setFormData({
+      ...emptyForm,
+      referenceNumber: newReference,
+      reference: newReference
+    });
     setSelectedId(null);
     setBookingSearchQuery('');
     setShowBookingResults(false);
@@ -468,11 +509,15 @@ export default function PaymentsView({
     setSearchQuery('');
     setFilterMethod('All');
     setFilterStatus('All');
+    setCurrentPage(1);
+    setPageInput('');
     showToast('Filters cleared.', 'info');
   };
 
   const createReferenceCode = () => {
-    return `REF-${Date.now().toString().slice(-7)}`;
+    const timePart = Date.now().toString().slice(-7);
+    const randomPart = Math.floor(100 + Math.random() * 900);
+    return `REF-${timePart}-${randomPart}`;
   };
 
   const buildPaymentBody = () => {
@@ -480,7 +525,10 @@ export default function PaymentsView({
       bookingId: formData.bookingId || null,
       amount: formData.amount ?? null,
       paymentDate: formData.paymentDate || null,
-      paymentMethod: formData.paymentMethod || null,
+      // Payment Method is optional.
+      // Backend routes often convert empty strings to NULL, so we send a real value
+      // that is displayed as Not filled in this screen.
+      paymentMethod: formData.paymentMethod || 'Not filled',
       paymentStatus: formData.status || null,
       referenceNumber: cleanText(formData.referenceNumber || formData.reference) || null
     };
@@ -501,15 +549,54 @@ export default function PaymentsView({
     });
   };
 
+  const isDuplicateBookingPayment = () => {
+    const bookingId = String(formData.bookingId || '');
+
+    if (!bookingId) {
+      return false;
+    }
+
+    const selectedPayment = selectedId
+      ? payments.find(payment => String(payment.id) === String(selectedId))
+      : undefined;
+
+    const bookingDidNotChange = Boolean(selectedPayment) && String(selectedPayment?.bookingId || '') === bookingId;
+
+    if (bookingDidNotChange) {
+      return false;
+    }
+
+    return payments.some(payment => {
+      const sameBooking = String(payment.bookingId || '') === bookingId;
+      const isDifferentPayment = String(payment.id) !== String(selectedId);
+
+      return sameBooking && isDifferentPayment;
+    });
+  };
+
   const validateForm = () => {
-    if (
-      !formData.bookingId ||
-      formData.amount === undefined ||
-      !formData.paymentDate ||
-      !formData.paymentMethod ||
-      !formData.status
-    ) {
-      showToast('Please fill in booking, amount, payment date, payment method and payment status.', 'error');
+    if (!formData.bookingId) {
+      showToast('Booking is required.', 'error');
+      return false;
+    }
+
+    if (formData.amount === undefined) {
+      showToast('Payment amount is required.', 'error');
+      return false;
+    }
+
+    if (!formData.paymentDate) {
+      showToast('Payment date is required.', 'error');
+      return false;
+    }
+
+    if (!formData.status) {
+      showToast('Payment status is required.', 'error');
+      return false;
+    }
+
+    if (formData.status === 'Completed' && (!formData.paymentMethod || formData.paymentMethod === 'Not filled')) {
+      showToast('Payment method is required only when payment status is Completed.', 'error');
       return false;
     }
 
@@ -525,13 +612,18 @@ export default function PaymentsView({
       return false;
     }
 
-    if (booking.status === 'Cancelled') {
-      showToast('This booking is cancelled. Payment cannot be added to a cancelled booking.', 'error');
+    if (isDuplicateBookingPayment()) {
+      showToast('This booking already has a payment. Please choose another booking.', 'error');
+      return false;
+    }
+
+    if (booking.status === 'Cancelled' && formData.status !== 'Refunded') {
+      showToast('This booking is cancelled. Payment status must be Refunded.', 'error');
       return false;
     }
 
     if (isDuplicateReference()) {
-      showToast('This payment reference already exists. Please use a different reference code.', 'error');
+      showToast('This payment reference already exists. Please use a different reference.', 'error');
       return false;
     }
 
@@ -689,7 +781,7 @@ export default function PaymentsView({
 
   const handleAdd = async () => {
     if (selectedId) {
-      showToast('You are editing an existing payment. Click Clear before adding a new one.', 'info');
+      showToast('You are editing an existing payment. Click Add New Payment before adding a new one.', 'info');
       return;
     }
 
@@ -827,9 +919,32 @@ export default function PaymentsView({
     }
   };
 
+  const buildRefundedPaymentBody = (payment: Payment) => {
+    return {
+      bookingId: payment.bookingId || null,
+      amount: payment.amount ?? null,
+      paymentDate: payment.paymentDate || payment.date || null,
+      paymentMethod: payment.paymentMethod || payment.method || 'Not filled',
+      paymentStatus: 'Refunded',
+      referenceNumber: cleanText(payment.referenceNumber || payment.reference) || null
+    };
+  };
+
   const handleDelete = async () => {
     if (!selectedId) {
-      showToast('Choose a payment from the table before deleting.', 'info');
+      showToast('Choose a payment from the table before refunding.', 'info');
+      return;
+    }
+
+    const paymentToRefund = payments.find(payment => String(payment.id) === String(selectedId));
+
+    if (!paymentToRefund) {
+      showToast('Selected payment was not found.', 'error');
+      return;
+    }
+
+    if (normalizePaymentStatus(paymentToRefund.status) === 'Refunded') {
+      showToast('This payment is already refunded.', 'info');
       return;
     }
 
@@ -837,35 +952,85 @@ export default function PaymentsView({
       setActionLoading('delete');
 
       const response = await fetchWithTimeout(`http://localhost:5000/api/payments/${selectedId}`, {
-        method: 'DELETE'
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(buildRefundedPaymentBody(paymentToRefund))
       });
 
       if (!response.ok) {
         throw new Error(await getResponseErrorMessage(response));
       }
 
-      setPayments(prev => prev.filter(payment => String(payment.id) !== String(selectedId)));
-      clearForm();
+      const updatedDbPayment: DbPayment = await response.json();
+      const refundedPayment = mapDbPaymentToFrontend(updatedDbPayment);
+      const details = getBookingDetails(refundedPayment.bookingId);
 
-      showToast(`Payment ${selectedId} deleted successfully.`, 'success');
+      setPayments(prev =>
+        prev.map(payment =>
+          String(payment.id) === String(selectedId) ? refundedPayment : payment
+        )
+      );
+
+      setSelectedId(refundedPayment.id);
+      setFormData({
+        bookingId: refundedPayment.bookingId || '',
+        amount:
+          refundedPayment.amount === null || refundedPayment.amount === undefined
+            ? undefined
+            : Number(refundedPayment.amount),
+        paymentDate: refundedPayment.paymentDate || refundedPayment.date || '',
+        paymentMethod: refundedPayment.paymentMethod || refundedPayment.method || undefined,
+        referenceNumber: refundedPayment.referenceNumber || refundedPayment.reference || '',
+        reference: refundedPayment.referenceNumber || refundedPayment.reference || '',
+        status: refundedPayment.status || undefined
+      });
+      setBookingSearchQuery(`${details.bookingLabel} - ${details.customerName} - ${details.packageName}`);
+
+      showToast(`Payment ${refundedPayment.referenceNumber || refundedPayment.id} was not deleted. It was marked as Refunded.`, 'success');
     } catch (error) {
-      console.error('Error deleting payment:', error);
+      console.error('Error refunding payment:', error);
 
       if (error instanceof DOMException && error.name === 'AbortError') {
-        showToast('The delete action is taking too long. Please try again in a moment.', 'error');
+        showToast('The refund action is taking too long. Please try again in a moment.', 'error');
       } else {
-        showToast(error instanceof Error ? error.message : 'Payment was not deleted. Please check connected records and try again.', 'error');
+        showToast(error instanceof Error ? error.message : 'Payment was not refunded. Please check connected records and try again.', 'error');
       }
     } finally {
       setActionLoading(null);
     }
   };
 
-  const handleRefresh = async () => {
-    await loadBookingsFromDatabase();
-    await loadCustomersFromDatabase();
-    await loadPackagesFromDatabase();
-    await loadPaymentsFromDatabase(true);
+
+
+  const handleSearchChange = (value: string) => {
+    setSearchQuery(value);
+    setCurrentPage(1);
+    setPageInput('');
+  };
+
+  const handleMethodFilterChange = (value: FilterMethod) => {
+    setFilterMethod(value);
+    setCurrentPage(1);
+    setPageInput('');
+  };
+
+  const handleStatusFilterChange = (value: FilterStatus) => {
+    setFilterStatus(value);
+    setCurrentPage(1);
+    setPageInput('');
+  };
+
+  const goToPage = () => {
+    const wantedPage = Number(pageInput);
+
+    if (!wantedPage || wantedPage < 1 || wantedPage > totalPages) {
+      showToast(`Page must be between 1 and ${totalPages}.`, 'error');
+      return;
+    }
+
+    setCurrentPage(wantedPage);
   };
 
   const filteredPayments = useMemo(() => {
@@ -913,6 +1078,12 @@ export default function PaymentsView({
     packageMap
   ]);
 
+  const totalPages = Math.ceil(filteredPayments.length / itemsPerPage) || 1;
+  const safeCurrentPage = Math.min(currentPage, totalPages);
+  const indexOfLastPayment = safeCurrentPage * itemsPerPage;
+  const indexOfFirstPayment = indexOfLastPayment - itemsPerPage;
+  const currentPayments = filteredPayments.slice(indexOfFirstPayment, indexOfLastPayment);
+
   const totalSettled = visiblePayments
     .filter(payment => normalizePaymentStatus(payment.status) === 'Completed')
     .reduce((sum, payment) => sum + Number(payment.amount ?? 0), 0);
@@ -922,6 +1093,41 @@ export default function PaymentsView({
     visiblePayments.length === 0
       ? 0
       : (completedPayments / visiblePayments.length) * 100;
+
+  const displayText = (value: string | number | undefined | null) => {
+    if (value === null || value === undefined || value === '') {
+      return 'Not filled';
+    }
+
+    return String(value);
+  };
+
+  const highlightSearch = (value: string | number | undefined | null) => {
+    const outputText = displayText(value);
+
+    if (!searchQuery.trim()) {
+      return outputText;
+    }
+
+    const search = searchQuery.trim();
+    const lowerText = outputText.toLowerCase();
+    const lowerSearch = search.toLowerCase();
+    const index = lowerText.indexOf(lowerSearch);
+
+    if (index === -1) {
+      return outputText;
+    }
+
+    return (
+      <>
+        {outputText.substring(0, index)}
+        <mark className="bg-yellow-200 px-0.5 rounded">
+          {outputText.substring(index, index + search.length)}
+        </mark>
+        {outputText.substring(index + search.length)}
+      </>
+    );
+  };
 
   const renderMethodBadge = (method: string | undefined) => {
     const value = method || 'Not filled';
@@ -994,7 +1200,7 @@ export default function PaymentsView({
             id="payment-search-box"
             placeholder="Search reference or customer..."
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            onChange={(e) => handleSearchChange(e.target.value)}
             autoComplete="new-password"
             className="pl-8 pr-3 py-1.5 w-full bg-white border border-gray-200 rounded-xl text-xs font-medium focus:ring-1 focus:ring-blue-500 outline-none"
           />
@@ -1057,7 +1263,7 @@ export default function PaymentsView({
             </span>
 
             <button onClick={clearForm} className="text-[10px] text-blue-600 hover:underline font-bold uppercase cursor-pointer">
-              Clear
+              Add New Payment
             </button>
           </div>
 
@@ -1069,13 +1275,13 @@ export default function PaymentsView({
 
           {selectedId && (
             <div className="text-[11px] bg-blue-50 border border-blue-100 text-blue-700 rounded-lg px-3 py-2 font-semibold">
-              Update mode. Click the same row again or Clear to cancel selection.
+              Update mode. Click the same row again or Add New Payment to cancel selection.
             </div>
           )}
 
           <div className="relative">
             <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1">
-              Booking Reference
+              Booking
             </label>
 
             <div className="relative">
@@ -1085,16 +1291,21 @@ export default function PaymentsView({
                 type="search"
                 value={bookingSearchQuery}
                 onChange={(e) => {
-                  setBookingSearchQuery(e.target.value);
+                  const nextValue = e.target.value;
+                  setBookingSearchQuery(nextValue);
                   setShowBookingResults(true);
+
                   setFormData(prev => ({
                     ...prev,
                     bookingId: '',
                     amount: undefined
                   }));
                 }}
-                onFocus={() => setShowBookingResults(true)}
-                placeholder="Search booking, customer or package..."
+                onFocus={(e) => {
+                  setShowBookingResults(true);
+                  e.currentTarget.select();
+                }}
+                placeholder="Type booking number, customer, or package..."
                 autoComplete="new-password"
                 className="w-full pl-8 pr-3 py-2 border border-gray-200 rounded-lg text-xs font-semibold text-gray-700 bg-white focus:border-blue-500 outline-none"
               />
@@ -1114,10 +1325,10 @@ export default function PaymentsView({
                         className="w-full text-left px-3 py-2 hover:bg-blue-50 border-b border-gray-50 last:border-b-0"
                       >
                         <div className="text-xs font-bold text-gray-900">
-                          {details.bookingLabel} - {details.customerName}
+                          {highlightSearch(details.bookingLabel)} - {details.customerName}
                         </div>
                         <div className="text-[10px] text-gray-500 mt-0.5">
-                          {details.packageName}
+                          {highlightSearch(details.packageName)}
                           {details.bookingAmount === undefined ? '' : ` | $${Number(details.bookingAmount).toFixed(2)}`}
                         </div>
                       </button>
@@ -1125,14 +1336,14 @@ export default function PaymentsView({
                   })
                 ) : (
                   <div className="px-3 py-3 text-xs text-gray-400">
-                    No matching bookings found.
+                    No matching unpaid bookings found.
                   </div>
                 )}
               </div>
             )}
 
             <p className="text-[10px] text-slate-400 font-semibold mt-1">
-              Showing up to 50 matching bookings only, so the screen stays fast.
+              Showing up to 50 unpaid bookings. You can type gradually, for example: 4, Booking 4, customer name, or package name.
             </p>
 
             {formData.bookingId && (
@@ -1183,7 +1394,7 @@ export default function PaymentsView({
                 onChange={handleInputChange}
                 className="w-full px-3 py-2 border border-gray-200 rounded-lg text-xs font-medium text-gray-700 bg-white focus:border-blue-500 outline-none"
               >
-                <option value="">Select method</option>
+                <option value="">No method selected</option>
                 <option value="Visa">Visa</option>
                 <option value="Mastercard">Mastercard</option>
                 <option value="AMEX">AMEX</option>
@@ -1191,12 +1402,15 @@ export default function PaymentsView({
                 <option value="PayPal">PayPal</option>
                 <option value="Cash">Cash</option>
               </select>
+              <p className="text-[10px] text-slate-400 font-semibold mt-1">
+                Optional unless status is Completed. Pending, Failed and Refunded can stay without method.
+              </p>
             </div>
           </div>
 
           <div>
             <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1">
-              Payment Reference Code
+              Payment Reference
             </label>
 
             <input
@@ -1204,9 +1418,12 @@ export default function PaymentsView({
               name="referenceNumber"
               value={formData.referenceNumber || ''}
               onChange={handleInputChange}
-              placeholder="Example: REF-1234567"
+              placeholder="Optional. Example: REF-1234567"
               className="w-full px-3 py-2 border border-gray-200 bg-white rounded-lg text-xs font-mono font-bold text-gray-600 outline-none focus:border-blue-500"
             />
+            <p className="text-[10px] text-slate-400 font-semibold mt-1">
+              Optional code. A new suggested reference is generated for every new payment.
+            </p>
           </div>
 
           <div>
@@ -1250,17 +1467,6 @@ export default function PaymentsView({
               {actionLoading === 'update' ? 'Updating...' : 'Update Payment'}
             </button>
 
-            <button
-              disabled={!selectedId || actionLoading !== null}
-              onClick={handleDelete}
-              className={`w-full border text-center rounded-lg py-2 text-xs font-bold transition cursor-pointer ${
-                selectedId
-                  ? 'border-red-200 bg-red-50 text-red-600 hover:bg-red-100'
-                  : 'border-gray-100 bg-gray-50 text-gray-400 cursor-not-allowed'
-              }`}
-            >
-              {actionLoading === 'delete' ? 'Deleting...' : 'Delete Payment'}
-            </button>
           </div>
         </div>
 
@@ -1273,7 +1479,7 @@ export default function PaymentsView({
             <div className="flex flex-wrap items-center gap-2">
               <select
                 value={filterMethod}
-                onChange={(e) => setFilterMethod(e.target.value as FilterMethod)}
+                onChange={(e) => handleMethodFilterChange(e.target.value as FilterMethod)}
                 className="px-3 py-1.5 border border-gray-200 rounded-lg text-xs font-semibold bg-white text-gray-600 outline-none cursor-pointer"
               >
                 <option value="All">All Methods</option>
@@ -1287,7 +1493,7 @@ export default function PaymentsView({
 
               <select
                 value={filterStatus}
-                onChange={(e) => setFilterStatus(e.target.value as FilterStatus)}
+                onChange={(e) => handleStatusFilterChange(e.target.value as FilterStatus)}
                 className="px-3 py-1.5 border border-gray-200 rounded-lg text-xs font-semibold bg-white text-gray-600 outline-none cursor-pointer"
               >
                 <option value="All">All Statuses</option>
@@ -1305,12 +1511,16 @@ export default function PaymentsView({
               </button>
 
               <button
-                onClick={handleRefresh}
-                disabled={actionLoading !== null}
-                className="px-3 py-1.5 border border-gray-200 rounded-lg text-xs font-semibold bg-white text-gray-600 hover:bg-gray-50 flex items-center space-x-1 disabled:opacity-50"
+                disabled={!selectedId || actionLoading !== null}
+                onClick={handleDelete}
+                className={`px-3 py-1.5 text-xs font-semibold rounded-lg flex items-center space-x-1 border cursor-pointer transition ${
+                  selectedId
+                    ? 'bg-red-50 text-red-700 border-red-200 hover:bg-red-100'
+                    : 'bg-gray-50 text-gray-400 border-gray-100 cursor-not-allowed'
+                }`}
               >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>{actionLoading === 'refresh' ? 'Refreshing...' : 'Refresh DB'}</span>
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>{actionLoading === 'delete' ? 'Refunding...' : 'Refund Selected'}</span>
               </button>
             </div>
           </div>
@@ -1321,7 +1531,7 @@ export default function PaymentsView({
                 <thead className="bg-gray-50 text-gray-400 uppercase text-[10px] tracking-wider font-bold sticky top-0 z-10">
                   <tr>
                     <th className="px-5 py-3 w-10"></th>
-                    <th className="px-5 py-3">Reference Code</th>
+                    <th className="px-5 py-3">Payment Reference</th>
                     <th className="px-5 py-3">Customer Name</th>
                     <th className="px-5 py-3">Package</th>
                     <th className="px-5 py-3">Booking</th>
@@ -1341,7 +1551,7 @@ export default function PaymentsView({
                     </tr>
                   )}
 
-                  {hasLoadedFromDb && filteredPayments.map(payment => {
+                  {hasLoadedFromDb && currentPayments.map(payment => {
                     const isSelected = selectedId === payment.id;
                     const details = getBookingDetails(payment.bookingId);
                     const reference = payment.referenceNumber || payment.reference || 'Not filled';
@@ -1372,25 +1582,25 @@ export default function PaymentsView({
                         </td>
 
                         <td className="px-5 py-4 font-mono font-bold text-gray-900">
-                          {reference}
+                          {highlightSearch(reference)}
                         </td>
 
                         <td className="px-5 py-4">
                           <div className="font-bold text-gray-900">
-                            {details.customerName}
+                            {highlightSearch(details.customerName)}
                           </div>
                         </td>
 
                         <td className="px-5 py-4 text-blue-600 font-semibold">
-                          {details.packageName}
+                          {highlightSearch(details.packageName)}
                         </td>
 
                         <td className="px-5 py-4 font-mono text-blue-600">
-                          {details.bookingLabel}
+                          {highlightSearch(details.bookingLabel)}
                         </td>
 
                         <td className="px-5 py-4 text-gray-500 font-mono">
-                          {payDate}
+                          {highlightSearch(payDate)}
                         </td>
 
                         <td className="px-5 py-4 text-center">
@@ -1403,14 +1613,14 @@ export default function PaymentsView({
 
                         <td className="px-5 py-4 text-right font-bold text-gray-900">
                           {payment.amount === undefined || payment.amount === null
-                            ? 'Not filled'
-                            : `$${Number(payment.amount).toFixed(2)}`}
+                            ? highlightSearch('Not filled')
+                            : highlightSearch(`$${Number(payment.amount).toFixed(2)}`)}
                         </td>
                       </tr>
                     );
                   })}
 
-                  {hasLoadedFromDb && filteredPayments.length === 0 && (
+                  {hasLoadedFromDb && currentPayments.length === 0 && (
                     <tr>
                       <td colSpan={9} className="text-center py-10 text-gray-400">
                         No payments found.
@@ -1421,14 +1631,51 @@ export default function PaymentsView({
               </table>
             </div>
 
-            <div className="p-4 border-t border-gray-50 flex items-center justify-between text-[11px] text-gray-500">
+            <div className="p-4 border-t border-gray-50 flex flex-wrap items-center justify-between gap-3 text-[11px] text-gray-500">
               <span>
-                Showing {filteredPayments.length} of {visiblePayments.length} entries
+                Showing {filteredPayments.length === 0 ? 0 : indexOfFirstPayment + 1} - {Math.min(indexOfLastPayment, filteredPayments.length)} of {filteredPayments.length} entries
               </span>
 
-              <div className="flex items-center space-x-1">
-                <button className="px-2.5 py-1 border border-gray-200 rounded bg-white">
-                  1
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="px-3 py-1 border border-gray-200 rounded-md bg-gray-50">
+                  500 rows per page
+                </span>
+
+                <button
+                  disabled={safeCurrentPage === 1}
+                  onClick={() => setCurrentPage(page => Math.max(1, page - 1))}
+                  className="px-2.5 py-1 border border-gray-200 rounded-md hover:bg-gray-50 transition cursor-pointer disabled:opacity-40"
+                >
+                  Prev
+                </button>
+
+                <span className="px-3 py-1 border border-gray-200 rounded-md bg-gray-50">
+                  Page {safeCurrentPage} / {totalPages}
+                </span>
+
+                <button
+                  disabled={safeCurrentPage === totalPages}
+                  onClick={() => setCurrentPage(page => Math.min(totalPages, page + 1))}
+                  className="px-2.5 py-1 border border-gray-200 rounded-md hover:bg-gray-50 transition cursor-pointer disabled:opacity-40"
+                >
+                  Next
+                </button>
+
+                <input
+                  type="number"
+                  min="1"
+                  max={totalPages}
+                  value={pageInput}
+                  onChange={(e) => setPageInput(e.target.value)}
+                  placeholder="Page"
+                  className="w-20 px-2 py-1 border border-gray-200 rounded-md outline-none text-xs"
+                />
+
+                <button
+                  onClick={goToPage}
+                  className="px-3 py-1 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition cursor-pointer"
+                >
+                  Go
                 </button>
               </div>
             </div>

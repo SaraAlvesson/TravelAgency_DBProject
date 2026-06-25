@@ -2,8 +2,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Search,
   Plus,
-  RefreshCw,
-  Bed
+  Bed,
+  Trash2
 } from 'lucide-react';
 import { Room, Hotel, Booking, Customer, VacationPackage } from '../types';
 
@@ -119,6 +119,10 @@ export default function RoomsView({ rooms, setRooms, hotels, bookings }: RoomsVi
   const [toastType, setToastType] = useState<'success' | 'error' | 'info'>('info');
   const [actionLoading, setActionLoading] = useState<ActionLoading>(null);
   const [hasLoadedFromDb, setHasLoadedFromDb] = useState(false);
+
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageInput, setPageInput] = useState('');
+  const itemsPerPage = 500;
 
   const cleanText = (value: string | null | undefined) => {
     return value ? value.trim() : '';
@@ -347,10 +351,6 @@ export default function RoomsView({ rooms, setRooms, hotels, bookings }: RoomsVi
     return false;
   };
 
-  const getAvailabilityStatus = (room: Partial<Room>) => {
-    return room.isAvailable ? 'Available' : 'Occupied';
-  };
-
   const mapDbRoomToFrontend = (room: DbRoom): Room => {
     return {
       id: String(room.room_id),
@@ -394,6 +394,16 @@ export default function RoomsView({ rooms, setRooms, hotels, bookings }: RoomsVi
     bookingOptions.forEach(booking => map.set(String(booking.id), booking));
     return map;
   }, [bookingOptions]);
+
+  const getAvailabilityStatus = (room: Partial<Room>) => {
+    const linkedBooking = room.bookingId ? bookingMap.get(String(room.bookingId)) : undefined;
+
+    if (cleanText(linkedBooking?.status).toLowerCase() === 'cancelled') {
+      return 'Available';
+    }
+
+    return room.isAvailable ? 'Available' : 'Occupied';
+  };
 
   const customerMap = useMemo(() => {
     const map = new Map<string, Customer>();
@@ -485,16 +495,21 @@ export default function RoomsView({ rooms, setRooms, hotels, bookings }: RoomsVi
   const bookingSearchResults = useMemo(() => {
     const search = bookingSearchQuery.toLowerCase().trim();
 
-    if (!search) {
-      return bookingOptions.slice(0, 50);
-    }
-
     return bookingOptions
       .filter(booking => {
+        if (cleanText(booking.status).toLowerCase() === 'cancelled') {
+          return false;
+        }
+
+        if (!search) {
+          return true;
+        }
+
         const details = getBookingDetails(booking.id);
 
         return [
           booking.id,
+          details.bookingLabel,
           booking.bookingDate,
           booking.entryDate,
           booking.endDate,
@@ -508,7 +523,7 @@ export default function RoomsView({ rooms, setRooms, hotels, bookings }: RoomsVi
           .includes(search);
       })
       .slice(0, 50);
-  }, [bookingOptions, bookingSearchQuery, bookingMap, customerMap, packageMap]);
+  }, [bookingOptions, bookingSearchQuery, bookingMap, customerMap, packageMap, selectedId, formData.bookingId]);
 
   const clearForm = () => {
     setFormData(emptyForm);
@@ -522,6 +537,8 @@ export default function RoomsView({ rooms, setRooms, hotels, bookings }: RoomsVi
   const clearFilters = () => {
     setSearchQuery('');
     setFilterStatus('All');
+    setCurrentPage(1);
+    setPageInput('');
     showToast('Filters cleared.', 'info');
   };
 
@@ -538,8 +555,13 @@ export default function RoomsView({ rooms, setRooms, hotels, bookings }: RoomsVi
   };
 
   const validateForm = () => {
-    if (!formData.hotelId || !cleanText(formData.roomType)) {
-      showToast('Please choose a hotel and enter a room type.', 'error');
+    if (!formData.hotelId) {
+      showToast('Associated hotel is required.', 'error');
+      return false;
+    }
+
+    if (!cleanText(formData.roomType)) {
+      showToast('Room type is required.', 'error');
       return false;
     }
 
@@ -564,17 +586,24 @@ export default function RoomsView({ rooms, setRooms, hotels, bookings }: RoomsVi
     }
 
     if (formData.isAvailable && formData.bookingId) {
-      showToast('Available rooms cannot be linked to a booking. Clear the booking or mark the room as occupied.', 'error');
+      showToast('A room linked to a booking is occupied. Clear the booking first if the room is free.', 'error');
       return false;
     }
 
     if (!formData.isAvailable && !formData.bookingId) {
-      showToast('Occupied rooms must be linked to an existing booking.', 'error');
+      showToast('Choose a booking for an occupied room, or turn on Available to leave the room free.', 'error');
       return false;
     }
 
     if (formData.bookingId && !bookingMap.get(String(formData.bookingId))) {
       showToast('Please choose an existing booking.', 'error');
+      return false;
+    }
+
+    const selectedBooking = formData.bookingId ? bookingMap.get(String(formData.bookingId)) : undefined;
+
+    if (cleanText(selectedBooking?.status).toLowerCase() === 'cancelled') {
+      showToast('Cancelled bookings cannot be assigned to rooms.', 'error');
       return false;
     }
 
@@ -719,6 +748,66 @@ export default function RoomsView({ rooms, setRooms, hotels, bookings }: RoomsVi
     }
   };
 
+  const releaseRoomsWithCancelledBookings = async (roomsData: DbRoom[]) => {
+    try {
+      const response = await fetchWithTimeout('http://localhost:5000/api/bookings');
+
+      if (!response.ok) {
+        return roomsData;
+      }
+
+      const bookingsData: DbBooking[] = await response.json();
+      const cancelledBookingIds = new Set(
+        bookingsData
+          .filter(booking => cleanText(booking.status).toLowerCase() === 'cancelled')
+          .map(booking => String(booking.booking_id))
+      );
+
+      const roomsToRelease = roomsData.filter(room =>
+        room.booking_id !== null &&
+        room.booking_id !== undefined &&
+        cancelledBookingIds.has(String(room.booking_id))
+      );
+
+      if (roomsToRelease.length === 0) {
+        return roomsData;
+      }
+
+      const updatedRooms = await Promise.all(
+        roomsToRelease.map(async room => {
+          const updateResponse = await fetchWithTimeout(`http://localhost:5000/api/rooms/${room.room_id}`, {
+            method: 'PUT',
+            headers: {
+              'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+              hotelId: room.hotel_id || null,
+              roomType: cleanText(room.room_type) || null,
+              pricePerNight: room.price_per_night === null || room.price_per_night === undefined ? null : Number(room.price_per_night),
+              capacity: room.capacity === null || room.capacity === undefined ? null : Number(room.capacity),
+              beds: room.beds === null || room.beds === undefined ? null : Number(room.beds),
+              availabilityStatus: 'Available',
+              bookingId: null
+            })
+          });
+
+          if (!updateResponse.ok) {
+            return room;
+          }
+
+          return await updateResponse.json() as DbRoom;
+        })
+      );
+
+      const updatedRoomsMap = new Map(updatedRooms.map(room => [String(room.room_id), room]));
+
+      return roomsData.map(room => updatedRoomsMap.get(String(room.room_id)) || room);
+    } catch (error) {
+      console.error('Error releasing rooms with cancelled bookings:', error);
+      return roomsData;
+    }
+  };
+
   const loadRoomsFromDatabase = async (showSuccessMessage = false) => {
     try {
       setActionLoading('refresh');
@@ -730,7 +819,8 @@ export default function RoomsView({ rooms, setRooms, hotels, bookings }: RoomsVi
       }
 
       const data: DbRoom[] = await response.json();
-      const mappedRooms = data.map(mapDbRoomToFrontend);
+      const normalizedRooms = await releaseRoomsWithCancelledBookings(data);
+      const mappedRooms = normalizedRooms.map(mapDbRoomToFrontend);
 
       setRooms(mappedRooms);
       setHasLoadedFromDb(true);
@@ -764,7 +854,7 @@ export default function RoomsView({ rooms, setRooms, hotels, bookings }: RoomsVi
 
   const handleAdd = async () => {
     if (selectedId) {
-      showToast('You are editing an existing room. Click Reset before adding a new one.', 'info');
+      showToast('You are editing an existing room. Click Add New Room before adding a new one.', 'info');
       return;
     }
 
@@ -819,6 +909,9 @@ export default function RoomsView({ rooms, setRooms, hotels, bookings }: RoomsVi
 
     setSelectedId(room.id);
 
+    const linkedBooking = room.bookingId ? bookingMap.get(String(room.bookingId)) : undefined;
+    const bookingWasCancelled = cleanText(linkedBooking?.status).toLowerCase() === 'cancelled';
+
     setFormData({
       hotelId: room.hotelId || '',
       roomType: room.roomType || '',
@@ -826,7 +919,7 @@ export default function RoomsView({ rooms, setRooms, hotels, bookings }: RoomsVi
         room.pricePerNight === null || room.pricePerNight === undefined
           ? undefined
           : Number(room.pricePerNight),
-      isAvailable: Boolean(room.isAvailable),
+      isAvailable: bookingWasCancelled ? true : Boolean(room.isAvailable),
       capacity:
         room.capacity === null || room.capacity === undefined
           ? undefined
@@ -835,12 +928,12 @@ export default function RoomsView({ rooms, setRooms, hotels, bookings }: RoomsVi
         room.beds === null || room.beds === undefined
           ? undefined
           : Number(room.beds),
-      bookingId: room.bookingId || ''
+      bookingId: bookingWasCancelled ? '' : room.bookingId || ''
     });
 
     setHotelSearchQuery(hotelName === 'Not selected' ? '' : hotelName);
     setBookingSearchQuery(
-      room.bookingId
+      room.bookingId && !bookingWasCancelled
         ? `${bookingDetails.bookingLabel} - ${bookingDetails.customerName} - ${bookingDetails.packageName}`
         : ''
     );
@@ -934,6 +1027,26 @@ export default function RoomsView({ rooms, setRooms, hotels, bookings }: RoomsVi
       return;
     }
 
+    const selectedRoom = rooms.find(room => String(room.id) === String(selectedId));
+
+    if (!selectedRoom) {
+      showToast('Selected room was not found.', 'error');
+      return;
+    }
+
+    if (selectedRoom.bookingId) {
+      const linkedBooking = bookingMap.get(String(selectedRoom.bookingId));
+      const bookingText = linkedBooking
+        ? `Booking ${linkedBooking.id}`
+        : `Booking ${selectedRoom.bookingId}`;
+
+      showToast(
+        `Cannot delete this room because it is connected to ${bookingText}. Cancel or update the booking first, then try again.`,
+        'error'
+      );
+      return;
+    }
+
     try {
       setActionLoading('delete');
 
@@ -962,13 +1075,6 @@ export default function RoomsView({ rooms, setRooms, hotels, bookings }: RoomsVi
     }
   };
 
-  const handleRefresh = async () => {
-    await loadHotelsFromDatabase();
-    await loadBookingsFromDatabase();
-    await loadCustomersFromDatabase();
-    await loadPackagesFromDatabase();
-    await loadRoomsFromDatabase(true);
-  };
 
   const filteredRooms = useMemo(() => {
     const search = searchQuery.toLowerCase().trim();
@@ -1011,8 +1117,60 @@ export default function RoomsView({ rooms, setRooms, hotels, bookings }: RoomsVi
     packageMap
   ]);
 
-  const availableCount = visibleRooms.filter(room => room.isAvailable).length;
-  const occupiedCount = visibleRooms.filter(room => !room.isAvailable).length;
+  const availableCount = visibleRooms.filter(room => getAvailabilityStatus(room) === 'Available').length;
+  const occupiedCount = visibleRooms.filter(room => getAvailabilityStatus(room) === 'Occupied').length;
+
+  const totalPages = Math.ceil(filteredRooms.length / itemsPerPage) || 1;
+  const safeCurrentPage = Math.min(currentPage, totalPages);
+  const indexOfLastRoom = safeCurrentPage * itemsPerPage;
+  const indexOfFirstRoom = indexOfLastRoom - itemsPerPage;
+  const currentRooms = filteredRooms.slice(indexOfFirstRoom, indexOfLastRoom);
+
+  const displayText = (value: string | number | undefined | null) => {
+    if (value === null || value === undefined || value === '') {
+      return 'Not filled';
+    }
+
+    return String(value);
+  };
+
+  const highlightSearch = (value: string | number | undefined | null) => {
+    const text = displayText(value);
+
+    if (!searchQuery.trim()) {
+      return text;
+    }
+
+    const search = searchQuery.trim();
+    const lowerText = text.toLowerCase();
+    const lowerSearch = search.toLowerCase();
+    const index = lowerText.indexOf(lowerSearch);
+
+    if (index === -1) {
+      return text;
+    }
+
+    return (
+      <>
+        {text.substring(0, index)}
+        <mark className="bg-yellow-200 px-0.5 rounded">
+          {text.substring(index, index + search.length)}
+        </mark>
+        {text.substring(index + search.length)}
+      </>
+    );
+  };
+
+  const goToPage = () => {
+    const wantedPage = Number(pageInput);
+
+    if (!wantedPage || wantedPage < 1 || wantedPage > totalPages) {
+      showToast(`Page must be between 1 and ${totalPages}.`, 'error');
+      return;
+    }
+
+    setCurrentPage(wantedPage);
+  };
 
   return (
     <div className="space-y-6">
@@ -1043,7 +1201,11 @@ export default function RoomsView({ rooms, setRooms, hotels, bookings }: RoomsVi
             id="room-search-box"
             placeholder="Search rooms, hotels or bookings..."
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              setCurrentPage(1);
+              setPageInput('');
+            }}
             autoComplete="new-password"
             className="pl-8 pr-3 py-1.5 w-full bg-white border border-gray-200 rounded-xl text-xs font-medium focus:ring-1 focus:ring-blue-500 outline-none"
           />
@@ -1059,7 +1221,7 @@ export default function RoomsView({ rooms, setRooms, hotels, bookings }: RoomsVi
             </span>
 
             <button onClick={clearForm} className="text-[10px] text-blue-600 hover:underline font-bold uppercase cursor-pointer">
-              Reset
+              Add New Room
             </button>
           </div>
 
@@ -1071,7 +1233,7 @@ export default function RoomsView({ rooms, setRooms, hotels, bookings }: RoomsVi
 
           {selectedId && (
             <div className="text-[11px] bg-blue-50 border border-blue-100 text-blue-700 rounded-lg px-3 py-2 font-semibold">
-              Update mode. Click the same row again or Reset to cancel selection.
+              Update mode. Click the same row again or Add New Room to cancel selection.
             </div>
           )}
 
@@ -1156,7 +1318,7 @@ export default function RoomsView({ rooms, setRooms, hotels, bookings }: RoomsVi
 
           <div>
             <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1">
-              Nightly Rack Rate ($)
+              Nightly Rate ($)
             </label>
 
             <input
@@ -1209,7 +1371,7 @@ export default function RoomsView({ rooms, setRooms, hotels, bookings }: RoomsVi
                 Is Available?
               </span>
               <span className="text-[10px] text-gray-500">
-                Available rooms cannot be linked to a booking
+                Turn on for a free room. Choose a booking to mark it occupied.
               </span>
             </div>
 
@@ -1226,8 +1388,7 @@ export default function RoomsView({ rooms, setRooms, hotels, bookings }: RoomsVi
             </label>
           </div>
 
-          {!formData.isAvailable && (
-            <div className="relative">
+          <div className="relative">
               <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1">
                 Assigned Booking
               </label>
@@ -1239,11 +1400,13 @@ export default function RoomsView({ rooms, setRooms, hotels, bookings }: RoomsVi
                   type="search"
                   value={bookingSearchQuery}
                   onChange={(e) => {
-                    setBookingSearchQuery(e.target.value);
+                    const nextValue = e.target.value;
+                    setBookingSearchQuery(nextValue);
                     setShowBookingResults(true);
                     setFormData(prev => ({
                       ...prev,
-                      bookingId: ''
+                      bookingId: '',
+                      isAvailable: nextValue.trim() === '' ? true : false
                     }));
                   }}
                   onFocus={() => setShowBookingResults(true)}
@@ -1284,22 +1447,30 @@ export default function RoomsView({ rooms, setRooms, hotels, bookings }: RoomsVi
               )}
 
               <p className="text-[10px] text-slate-400 font-semibold mt-1">
-                Showing up to 50 matching bookings only, so the screen stays fast.
+                Search active bookings only. Choosing a booking will mark the room as occupied. Clearing it will make the room available.
               </p>
 
               {formData.bookingId && (
-                <div className="mt-2 text-[10px] bg-blue-50 border border-blue-100 text-blue-700 rounded-lg px-3 py-2 font-semibold">
-                  Selected: {selectedBookingDetails.bookingLabel} - {selectedBookingDetails.customerName} - {selectedBookingDetails.packageName}
+                <div className="mt-2 text-[10px] bg-blue-50 border border-blue-100 text-blue-700 rounded-lg px-3 py-2 font-semibold flex items-center justify-between gap-2">
+                  <span className="truncate">Selected: {selectedBookingDetails.bookingLabel} - {selectedBookingDetails.customerName} - {selectedBookingDetails.packageName}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFormData(prev => ({
+                        ...prev,
+                        bookingId: '',
+                        isAvailable: true
+                      }));
+                      setBookingSearchQuery('');
+                      setShowBookingResults(false);
+                    }}
+                    className="text-[10px] font-bold text-blue-700 hover:underline shrink-0"
+                  >
+                    Clear Booking
+                  </button>
                 </div>
               )}
             </div>
-          )}
-
-          {formData.isAvailable && (
-            <div className="text-[10px] bg-emerald-50 border border-emerald-100 text-emerald-700 rounded-lg px-3 py-2 font-semibold">
-              This room is marked as available, so it will not be linked to a booking.
-            </div>
-          )}
 
           <div className="space-y-2 pt-2 border-t border-gray-50">
             <button
@@ -1323,17 +1494,6 @@ export default function RoomsView({ rooms, setRooms, hotels, bookings }: RoomsVi
               {actionLoading === 'update' ? 'Updating...' : 'Update Room'}
             </button>
 
-            <button
-              disabled={!selectedId || actionLoading !== null}
-              onClick={handleDelete}
-              className={`w-full border text-center rounded-lg py-2 text-xs font-bold transition cursor-pointer ${
-                selectedId
-                  ? 'border-red-200 bg-red-50 text-red-600 hover:bg-red-100'
-                  : 'border-gray-100 bg-gray-50 text-gray-400 cursor-not-allowed'
-              }`}
-            >
-              {actionLoading === 'delete' ? 'Deleting...' : 'Delete Room'}
-            </button>
           </div>
         </div>
 
@@ -1351,7 +1511,11 @@ export default function RoomsView({ rooms, setRooms, hotels, bookings }: RoomsVi
             <div className="flex items-center gap-2">
               <select
                 value={filterStatus}
-                onChange={(e) => setFilterStatus(e.target.value as 'All' | RoomStatus)}
+                onChange={(e) => {
+                  setFilterStatus(e.target.value as 'All' | RoomStatus);
+                  setCurrentPage(1);
+                  setPageInput('');
+                }}
                 className="px-3 py-1.5 border border-gray-200 rounded-lg text-xs font-semibold bg-white text-gray-600 outline-none cursor-pointer"
               >
                 <option value="All">All Statuses</option>
@@ -1367,12 +1531,16 @@ export default function RoomsView({ rooms, setRooms, hotels, bookings }: RoomsVi
               </button>
 
               <button
-                onClick={handleRefresh}
-                disabled={actionLoading !== null}
-                className="p-1 px-2.5 border border-gray-200 rounded-lg text-xs font-semibold hover:bg-gray-50 transition cursor-pointer flex items-center space-x-1 disabled:opacity-50"
+                disabled={!selectedId || actionLoading !== null}
+                onClick={handleDelete}
+                className={`px-3 py-1.5 text-xs font-semibold rounded-lg flex items-center space-x-1 border cursor-pointer transition ${
+                  selectedId
+                    ? 'bg-red-50 text-red-700 border-red-200 hover:bg-red-100'
+                    : 'bg-gray-50 text-gray-400 border-gray-100 cursor-not-allowed'
+                }`}
               >
-                <RefreshCw className="w-3 h-3" />
-                <span>{actionLoading === 'refresh' ? 'Refreshing...' : 'Refresh DB'}</span>
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>{actionLoading === 'delete' ? 'Deleting...' : 'Delete Selected'}</span>
               </button>
             </div>
           </div>
@@ -1383,7 +1551,7 @@ export default function RoomsView({ rooms, setRooms, hotels, bookings }: RoomsVi
                 <thead className="bg-gray-50 text-gray-400 uppercase text-[10px] tracking-wider font-bold sticky top-0 z-10">
                   <tr>
                     <th className="px-5 py-3 w-10"></th>
-                    <th className="px-5 py-3">Room Code</th>
+                    <th className="px-5 py-3">Room</th>
                     <th className="px-5 py-3">Associated Hotel</th>
                     <th className="px-5 py-3">Classification Type</th>
                     <th className="px-5 py-3">Linked Booking</th>
@@ -1401,7 +1569,7 @@ export default function RoomsView({ rooms, setRooms, hotels, bookings }: RoomsVi
                     </tr>
                   )}
 
-                  {hasLoadedFromDb && filteredRooms.map(room => {
+                  {hasLoadedFromDb && currentRooms.map(room => {
                     const isSelected = selectedId === room.id;
                     const bookingDetails = getBookingDetails(room.bookingId);
 
@@ -1429,17 +1597,17 @@ export default function RoomsView({ rooms, setRooms, hotels, bookings }: RoomsVi
                         </td>
 
                         <td className="px-5 py-4 font-mono font-bold text-gray-900">
-                          {room.id}
+                          {highlightSearch(room.id)}
                         </td>
 
                         <td className="px-5 py-4 font-semibold text-blue-600">
-                          {getHotelName(room.hotelId)}
+                          {highlightSearch(getHotelName(room.hotelId))}
                         </td>
 
                         <td className="px-5 py-4 text-gray-800">
-                          <div>{room.roomType || 'Not filled'}</div>
+                          <div>{highlightSearch(room.roomType || 'Not filled')}</div>
                           <div className="text-[10px] text-gray-400 mt-1 font-normal">
-                            Capacity: {room.capacity ?? 'Not filled'} Pax | Beds: {room.beds ?? 'Not filled'}
+                            Capacity: {highlightSearch(room.capacity ?? 'Not filled')} Pax | Beds: {highlightSearch(room.beds ?? 'Not filled')}
                           </div>
                         </td>
 
@@ -1447,10 +1615,10 @@ export default function RoomsView({ rooms, setRooms, hotels, bookings }: RoomsVi
                           {room.bookingId ? (
                             <div>
                               <div className="font-bold text-indigo-600">
-                                {bookingDetails.bookingLabel}
+                                {highlightSearch(bookingDetails.bookingLabel)}
                               </div>
                               <div className="text-[10px] text-gray-400 mt-0.5">
-                                {bookingDetails.customerName} | {bookingDetails.packageName}
+                                {highlightSearch(bookingDetails.customerName)} | {highlightSearch(bookingDetails.packageName)}
                               </div>
                             </div>
                           ) : (
@@ -1460,24 +1628,24 @@ export default function RoomsView({ rooms, setRooms, hotels, bookings }: RoomsVi
 
                         <td className="px-5 py-4 font-bold text-gray-900">
                           {room.pricePerNight === undefined || room.pricePerNight === null
-                            ? 'Not filled'
-                            : `$${Number(room.pricePerNight).toFixed(2)}`}
+                            ? highlightSearch('Not filled')
+                            : highlightSearch(`$${Number(room.pricePerNight).toFixed(2)}`)}
                         </td>
 
                         <td className="px-5 py-4 text-right">
                           <span className={`inline-flex items-center px-2 py-0.5 text-[9px] font-extrabold uppercase rounded-md ${
-                            room.isAvailable
+                            getAvailabilityStatus(room) === 'Available'
                               ? 'bg-emerald-50 text-emerald-700 border border-emerald-100'
                               : 'bg-red-50 text-red-600 border border-red-100'
                           }`}>
-                            {room.isAvailable ? 'Available' : 'Occupied'}
+                            {getAvailabilityStatus(room)}
                           </span>
                         </td>
                       </tr>
                     );
                   })}
 
-                  {hasLoadedFromDb && filteredRooms.length === 0 && (
+                  {hasLoadedFromDb && currentRooms.length === 0 && (
                     <tr>
                       <td colSpan={7} className="text-center py-10 text-gray-400">
                         No rooms found.
@@ -1488,14 +1656,51 @@ export default function RoomsView({ rooms, setRooms, hotels, bookings }: RoomsVi
               </table>
             </div>
 
-            <div className="p-4 border-t border-gray-50 flex items-center justify-between text-[11px] text-gray-500 font-medium">
+            <div className="p-4 border-t border-gray-50 flex flex-wrap items-center justify-between gap-3 text-[11px] text-gray-500 font-medium">
               <span>
-                Showing {filteredRooms.length} of {visibleRooms.length} entries
+                Showing {filteredRooms.length === 0 ? 0 : indexOfFirstRoom + 1} - {Math.min(indexOfLastRoom, filteredRooms.length)} of {filteredRooms.length} entries
               </span>
 
-              <div className="flex items-center space-x-1">
-                <button className="px-2.5 py-1 border border-gray-200 rounded bg-white">
-                  1
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="px-3 py-1 border border-gray-200 rounded-md bg-gray-50">
+                  500 rows per page
+                </span>
+
+                <button
+                  disabled={safeCurrentPage === 1}
+                  onClick={() => setCurrentPage(page => Math.max(1, page - 1))}
+                  className="px-2.5 py-1 border border-gray-200 rounded-md bg-white hover:bg-gray-50 transition cursor-pointer disabled:opacity-40"
+                >
+                  Prev
+                </button>
+
+                <span className="px-3 py-1 border border-gray-200 rounded-md bg-gray-50">
+                  Page {safeCurrentPage} / {totalPages}
+                </span>
+
+                <button
+                  disabled={safeCurrentPage === totalPages}
+                  onClick={() => setCurrentPage(page => Math.min(totalPages, page + 1))}
+                  className="px-2.5 py-1 border border-gray-200 rounded-md bg-white hover:bg-gray-50 transition cursor-pointer disabled:opacity-40"
+                >
+                  Next
+                </button>
+
+                <input
+                  type="number"
+                  min="1"
+                  max={totalPages}
+                  value={pageInput}
+                  onChange={(e) => setPageInput(e.target.value)}
+                  placeholder="Page"
+                  className="w-20 px-2 py-1 border border-gray-200 rounded-md outline-none text-xs"
+                />
+
+                <button
+                  onClick={goToPage}
+                  className="px-3 py-1 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition cursor-pointer"
+                >
+                  Go
                 </button>
               </div>
             </div>
