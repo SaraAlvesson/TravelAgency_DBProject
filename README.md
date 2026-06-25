@@ -20,16 +20,31 @@
   - [Reverse Engineering](#reverse-engineering)
   - [Integration Decisions](#integration-decisions)
   - [Views and Queries](#views-and-queries)
-  - [Backup](#backup)
+  - [Backup](#backup-1)
 
 - [Stage 4 – PL/pgSQL Programming](#stage-4--plpgsql-programming)
-  - [Functions](#functions)
-  - [Procedures](#procedures)
-  - [Triggers](#triggers)
-  - [Main Programs](#main-programs)
+  - [Function 1 – Calculate_Agent_Revenue](#function-1--calculate_agent_revenue)
+  - [Function 2 – Check_Available_Rooms_For_Date](#function-2--check_available_rooms_for_date)
+  - [Procedure 1 – Update_Booking_Status](#procedure-1--update_booking_status)
+  - [Procedure 2 – Create_New_Vacation_Package](#procedure-2--create_new_vacation_package)
+  - [Trigger 1 – Booking Update Trigger](#trigger-1--booking-update-trigger)
+  - [Trigger 2 – Room Availability Trigger](#trigger-2--room-availability-trigger)
+  - [Main Program 1 – Agent Management System](#main-program-1--agent-management-system)
+  - [Main Program 2 – Hotel Reservation Wizard](#main-program-2--hotel-reservation-wizard)
   - [AlterTable.sql](#altertablesql)
- 
-  - 
+
+- [Stage 5 – Connecting the Website to the Database](#stage-5--connecting-the-website-to-the-database)
+  - [Architecture](#architecture)
+  - [Database Setup (Docker)](#database-setup-docker)
+  - [Backend Setup](#backend-setup)
+  - [Frontend Setup](#frontend-setup)
+  - [Environment Variables](#environment-variables)
+  - [Running the Full System](#running-the-full-system)
+  - [API Endpoints Overview](#api-endpoints-overview)
+  - [Testing the Connection](#testing-the-connection)
+  - [Issues Found and Fixed](#issues-found-and-fixed)
+  - [Summary – Stage 5](#summary--stage-5)
+
 ##  Stage 1
 
 ##  Students
@@ -2119,3 +2134,181 @@ ADD COLUMN IF NOT EXISTS is_cancelled BOOLEAN DEFAULT FALSE;
 # Summary – Stage 4
 
 Advanced PL/pgSQL programming was implemented using functions, procedures, triggers, cursors, loops, branching logic, exception handling, and DML operations.
+
+---
+
+# Stage 5 – Connecting the Website to the Database
+
+## Project Overview – Stage 5
+In this stage the database is connected to a real web application:
+a **PostgreSQL** database, a **Node.js / Express** backend (REST API), and a **React (Vite)** frontend.
+The goal is that every screen in the website reads and writes data directly from the database — no mock data.
+
+The full code for this stage is under:
+`DBProject_328958186_642666739/Stage_5/backend` and `DBProject_328958186_642666739/Stage_5/frontend`
+
+---
+
+## Architecture
+
+```
+PostgreSQL  <--pg Pool-->  Express backend (port 5000)  <--fetch()-->  React frontend (port 3000)
+   (Docker)                     server.js                                  Vite dev server
+```
+
+- **Database:** PostgreSQL, run locally via `docker-compose.yml` (root of the repo), with `pgAdmin` for visual management.
+- **Backend:** `Stage_5/backend/server.js` — Express server. It opens a `pg.Pool` connection using environment variables, and exposes REST routes (`/api/customers`, `/api/hotels`, `/api/bookings`, etc.) plus three read-only views (`/api/views/travel-agency`, `/api/views/hotel-department`, `/api/views/hotel-services`) and a reports endpoint (`/api/reports/run`).
+- **Frontend:** `Stage_5/frontend/src/components/*.tsx` — every view (Customers, Hotels, Flights, Bookings, Payments, Rooms, Services...) calls the backend with `fetch('http://localhost:5000/api/...')` to read and write real data.
+
+---
+
+## Database Setup (Docker)
+
+The database runs in Docker using `docker-compose.yml` at the project root. It starts two containers:
+1. `db` – the PostgreSQL database itself (port `5432`), and runs every `.sql` file placed in `init-db/` automatically the first time the container is created.
+2. `pgadmin` – a web UI for managing the database (port `8080`).
+
+Create a `.env` file in the **same folder as `docker-compose.yml`** with:
+
+```env
+POSTGRES_USER=postgres
+POSTGRES_PASSWORD=your_password_here
+DB_NAME_SECRET=travel_agency
+
+PGADMIN_DEFAULT_EMAIL=your_email@example.com
+PGADMIN_DEFAULT_PASSWORD=your_pgadmin_password
+```
+
+Then start the database:
+
+```bash
+docker-compose up -d
+```
+
+> The `init-db/` folder only contains the Stage 1 schema (the original 8 tables). Since the schema grew through Stages 3 and 4 (`Rooms`, `Services`, `Service_Hotel`, `Reserved_In`, extra columns, and the three Views), if you are creating the database from scratch run, in order, against the running container:
+> `init-db/createTables.sql` → the table/column changes from `Stage_3/Integrate.sql` → `Stage_4/AlterTable.sql` → `Stage_3/Views.sql` → your data (`insertTables.sql` / `big_data_final.sql`).
+> If you already have a populated database (for example one you built earlier through pgAdmin while working on Stages 1–4), you can skip this and just point the backend at it — see **Environment Variables** below.
+
+---
+
+## Backend Setup
+
+The backend lives in `Stage_5/backend/`. It depends on `express`, `cors`, `dotenv`, and `pg` (already listed in `backend/package.json`).
+
+```bash
+cd DBProject_328958186_642666739/Stage_5/backend
+npm install
+npm run dev
+```
+
+`npm run dev` uses `nodemon` to auto-restart the server on changes; `npm start` runs it once without watching files. On success you will see:
+
+```
+Backend server is running on http://localhost:5000
+```
+
+---
+
+## Frontend Setup
+
+The frontend lives in `Stage_5/frontend/` and is a Vite + React + TypeScript app.
+
+```bash
+cd DBProject_328958186_642666739/Stage_5/frontend
+npm install
+npm run dev
+```
+
+This starts the site at `http://localhost:3000`. Every component already calls the backend at `http://localhost:5000/api/...`, so as soon as the backend (and the database behind it) is running, the site shows live data instead of placeholders.
+
+---
+
+## Environment Variables
+
+The backend reads its database connection from a `.env` file that must be created inside `Stage_5/backend/` (it is not committed to git, see `backend/.gitignore`):
+
+```env
+DB_HOST=localhost
+DB_PORT=5432
+DB_NAME=travel_agency
+DB_USER=postgres
+DB_PASSWORD=your_password_here
+SERVER_PORT=5000
+```
+
+- `DB_NAME`, `DB_USER`, and `DB_PASSWORD` must match exactly what you set in the root `.env` used by `docker-compose.yml` (`DB_NAME_SECRET`, `POSTGRES_USER`, `POSTGRES_PASSWORD`).
+- `DB_HOST=localhost` is correct because the backend runs on the host machine (not inside Docker) and reaches Postgres through the exposed port `5432`.
+
+---
+
+## Running the Full System
+
+Start, in order, in three separate terminals:
+
+1. **Database:** `docker-compose up -d` (from the project root).
+2. **Backend:** `npm run dev` (from `Stage_5/backend`).
+3. **Frontend:** `npm run dev` (from `Stage_5/frontend`).
+
+Then open `http://localhost:3000` in the browser.
+
+---
+
+## API Endpoints Overview
+
+The backend exposes full CRUD (`GET`/`POST`/`PUT`/`DELETE`) for every table:
+
+| Resource | Base route |
+|---|---|
+| Customers | `/api/customers` |
+| Agents | `/api/agents` |
+| Destinations | `/api/destinations` |
+| Hotels | `/api/hotels` |
+| Flights | `/api/flights` |
+| Vacation Packages | `/api/vacationpackages` |
+| Bookings | `/api/bookings` |
+| Payments | `/api/payments` |
+| Rooms | `/api/rooms` |
+| Services | `/api/services` |
+| Hotel ↔ Services link | `/api/hotel-services` |
+| Reserved Rooms | `/api/reserved-rooms` |
+
+Read-only Views: `/api/views/travel-agency`, `/api/views/hotel-department`, `/api/views/hotel-services`.
+Reports: `GET /api/reports/actions` (lists available reports), `POST /api/reports/run` (runs one by `actionId`).
+
+---
+
+## Testing the Connection
+
+The backend includes a dedicated health-check route that confirms the database link is alive:
+
+```
+GET http://localhost:5000/api/test-db
+```
+
+A working connection returns:
+
+```json
+{
+  "success": true,
+  "message": "Connected to PostgreSQL",
+  "time": "..."
+}
+```
+
+If it instead returns `"success": false`, the `error`/`code` fields point directly at the problem (wrong password, wrong database name, Postgres container not running, etc.).
+
+---
+
+## Issues Found and Fixed
+
+While connecting the site to the database, the following problems were found and corrected:
+
+- **`docker-compose.yml` had invalid YAML** — one line under the `db` service environment block had the wrong indentation, and the `pgadmin` service had the actual secret values written inside `${...}` instead of variable names. Both were fixed so the file loads the credentials from `.env` correctly.
+- **No `.env` files existed** for either Docker or the backend — these were added (see **Environment Variables** above) so the backend can actually authenticate against Postgres.
+- **`init-db/createTables.sql` only contained the Stage 1 schema** — it does not include the tables and columns added in Stages 3–4. This is documented above under **Database Setup** so a fresh database is built with the full, current schema instead of an outdated one.
+
+---
+
+# Summary – Stage 5
+
+The website was connected end-to-end to the PostgreSQL database: a Dockerized Postgres instance feeds an Express REST API, and every screen of the React frontend reads and writes through that API instead of mock data. Configuration is fully externalized through `.env` files, and a `/api/test-db` health check was added to verify the connection independently of the UI.
