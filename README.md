@@ -2224,24 +2224,19 @@ The backend communicates with PostgreSQL using the **pg** package.
 
 ```
 DBProject_328958186_642666739
-
 │
-
+├── Stage_1
+├── Stage_2
+├── Stage_3
+├── Stage_4
 ├── Stage_5
-
 │   ├── backend
-
 │   ├── frontend
-
-│   ├── screenshots
-
-│   └── README.md
-
+│   └── screenshots
 │
-
+├── init-db
 ├── docker-compose.yml
-
-└── init-db
+└── README.md  <-- המיקום הנוכחי של קובץ זה
 ```
 
 ---
@@ -2431,194 +2426,128 @@ The following screenshots demonstrate the final graphical interface of the syste
 ---
 
 ## Home Dashboard
-
 The main dashboard of the application.
 
-![](Stage_5/screenshots/01_home_dashboard.png)
+![Home Dashboard](Stage_5/screenshots/01_home_dashboard.png)
 
 ---
 
 ## Customers
-
 Customers management screen.
 
-- Search customers
-- Add customer
-- Update customer
-- Delete customer
-
-![](Stage_5/screenshots/02_customers.png)
+![Customers](Stage_5/screenshots/02_customers.png)
 
 ---
 
 ## Agents
-
 Agents management screen.
 
-- View all agents
-- Search agents
-- CRUD operations
-
-![](Stage_5/screenshots/03_agents.png)
+![Agents](Stage_5/screenshots/03_agents.png)
 
 ---
 
 ## Destinations
-
 Destinations management screen.
 
-The screen allows creating, updating and deleting travel destinations.
-
-![](Stage_5/screenshots/04_destinations.png)
+![Destinations](Stage_5/screenshots/04_destinations.png)
 
 ---
 
 ## Hotels
-
 Hotels management screen.
 
-The interface displays hotel information together with the destination name instead of database IDs.
-
-![](Stage_5/screenshots/05_hotels.png)
+![Hotels](Stage_5/screenshots/05_hotels.png)
 
 ---
 
 ## Flights
-
 Flights management screen.
 
-Users can manage flights, destinations and prices through the graphical interface.
-
-![](Stage_5/screenshots/06_flights.png)
+![Flights](Stage_5/screenshots/06_flights.png)
 
 ---
 
 ## Vacation Packages
-
 Vacation packages management screen.
 
-Packages display their related destination, hotel and flight information.
-
-![](Stage_5/screenshots/07_vacation_packages.png)
+![Vacation Packages](Stage_5/screenshots/07_packages.png)
 
 ---
 
 ## Bookings
-
 Bookings management screen.
 
-The interface displays customer names, package names, payment references and booking status while hiding internal database IDs.
-
-![](Stage_5/screenshots/08_bookings.png)
+![Bookings](Stage_5/screenshots/08_bookings.png)
 
 ---
 
 ## Payments
-
 Payments management screen.
 
-Users can manage payment information and payment status directly from the application.
-
-![](Stage_5/screenshots/09_payments.png)
+![Payments](Stage_5/screenshots/09_payments.png)
 
 ---
 
 ## Rooms
-
 Rooms management screen.
 
-The screen allows users to manage hotel rooms, room types, capacities, availability status and prices.
-
-![](Stage_5/screenshots/10_rooms.png)
+![Rooms](Stage_5/screenshots/10_rooms.png)
 
 ---
 
 ## Services
-
 Services management screen.
 
-Users can create, update and delete services that can later be assigned to hotels.
-
-![](Stage_5/screenshots/11_services.png)
+![Services](Stage_5/screenshots/11_services.png)
 
 ---
 
 ## Hotel Services
-
 Hotel Services management screen.
 
-This screen manages the relationship between hotels and their available services.
-
-It allows users to assign or remove services from hotels through the graphical interface.
-
-![](Stage_5/screenshots/12_hotel_services.png)
+![Hotel Services](Stage_5/screenshots/12_hotel_services.png)
 
 ---
 
 ## Reserved Rooms
-
 Reserved Rooms management screen.
 
-This screen manages room reservations and displays the relationship between bookings, hotels and rooms.
-
-![](Stage_5/screenshots/13_reserved_rooms.png)
+![Reserved Rooms](Stage_5/screenshots/13_reserved_rooms.png)
 
 ---
 
 ## Reports & Console
-
 Reports & Actions screen.
 
-This screen executes the advanced database components developed during previous stages.
-
-The available actions include:
-
-- SQL Queries
-- Database Functions
-- Database Procedures
-- Main Programs
-
-![](Stage_5/screenshots/14_reports_console.png)
+![Reports Console](Stage_5/screenshots/14_reports_console.png)
 
 ---
 
 ## Query Result
-
 Example of executing one of the SQL Queries developed in Stage 2.
 
-The result is displayed in a user-friendly table directly inside the application.
-
-![](Stage_5/screenshots/15_report_result_query.png)
+![Query Result](Stage_5/screenshots/15_report_result_query.png)
 
 ---
 
 ## Function Result
-
 Example of executing one of the database Functions developed in Stage 4.
 
-The result is presented directly in the graphical interface.
-
-![](Stage_5/screenshots/16_report_result_function.png)
+![Function Result](Stage_5/screenshots/16_report_result_function.png)
 
 ---
 
 ## Procedure Result
-
 Example of executing one of the database Procedures.
 
-The procedure updates the database and displays a friendly execution summary.
-
-![](Stage_5/screenshots/17_report_result_procedure.png)
+![Procedure Result](Stage_5/screenshots/17_report_result_procedure.png)
 
 ---
 
 ## Main Program Result
-
 Example of executing one of the Main Programs created in Stage 4.
 
-The execution result is displayed directly in the application without requiring manual SQL execution.
-
-![](Stage_5/screenshots/18_report_result_main_program.png)
+![Main Program Result](Stage_5/screenshots/18_report_result_main_program.png)
 
 ---
 
