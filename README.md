@@ -33,18 +33,22 @@
   - [Main Program 2 – Hotel Reservation Wizard](#main-program-2--hotel-reservation-wizard)
   - [AlterTable.sql](#altertablesql)
 
-- [Stage 5 – Connecting the Website to the Database](#stage-5--connecting-the-website-to-the-database)
-  - [Architecture](#architecture)
-  - [Database Setup (Docker)](#database-setup-docker)
-  - [Backend Setup](#backend-setup)
-  - [Frontend Setup](#frontend-setup)
-  - [Environment Variables](#environment-variables)
-  - [Running the Full System](#running-the-full-system)
-  - [API Endpoints Overview](#api-endpoints-overview)
-  - [Testing the Connection](#testing-the-connection)
-  - [Issues Found and Fixed](#issues-found-and-fixed)
-  - [Summary – Stage 5](#summary--stage-5)
-
+- [Stage 5 - Database GUI Application](#stage-5---database-gui-application)
+    - [Project Overview](#project-overview)
+    - [Technologies Used](#technologies-used)
+    - [System Architecture](#system-architecture)
+    - [Project Structure](#project-structure)
+    - [Database Setup](#database-setup)
+    - [Backend Setup](#backend-setup)
+    - [Frontend Setup](#frontend-setup)
+    - [Environment Variables](#environment-variables)
+    - [Running the Project](#running-the-project)
+    - [Application Features](#application-features)
+    - [Reports & Actions](#reports--actions)
+    - [Screenshots](#screenshots)
+    - [Issues Found and Fixed](#issues-found-and-fixed)
+    - [Summary](#summary)
+  
 ##  Stage 1
 
 ##  Students
@@ -2137,7 +2141,7 @@ Advanced PL/pgSQL programming was implemented using functions, procedures, trigg
 
 ---
 
-# Stage 5 – Database GUI Application
+# stage-5---database-gui-application
 
 ---
 
@@ -2428,126 +2432,126 @@ The following screenshots demonstrate the final graphical interface of the syste
 ## Home Dashboard
 The main dashboard of the application.
 
-![Home Dashboard](Stage_5/screenshots/01_home_dashboard.png)
+![Home Dashboard](DBProject_328958186_642666739/Stage_5/screenshots/01_home_dashboard.png)
 
 ---
 
 ## Customers
 Customers management screen.
 
-![Customers](Stage_5/screenshots/02_customers.png)
+![Customers](DBProject_328958186_642666739/Stage_5/screenshots/02_customers.png)
 
 ---
 
 ## Agents
 Agents management screen.
 
-![Agents](Stage_5/screenshots/03_agents.png)
+![Agents](DBProject_328958186_642666739/Stage_5/screenshots/03_agents.png)
 
 ---
 
 ## Destinations
 Destinations management screen.
 
-![Destinations](Stage_5/screenshots/04_destinations.png)
+![Destinations](DBProject_328958186_642666739/Stage_5/screenshots/04_destinations.png)
 
 ---
 
 ## Hotels
 Hotels management screen.
 
-![Hotels](Stage_5/screenshots/05_hotels.png)
+![Hotels](DBProject_328958186_642666739/Stage_5/screenshots/05_hotels.png)
 
 ---
 
 ## Flights
 Flights management screen.
 
-![Flights](Stage_5/screenshots/06_flights.png)
+![Flights](DBProject_328958186_642666739/Stage_5/screenshots/06_flights.png)
 
 ---
 
 ## Vacation Packages
 Vacation packages management screen.
 
-![Vacation Packages](Stage_5/screenshots/07_packages.png)
+![Vacation Packages](DBProject_328958186_642666739/Stage_5/screenshots/07_packages.png)
 
 ---
 
 ## Bookings
 Bookings management screen.
 
-![Bookings](Stage_5/screenshots/08_bookings.png)
+![Bookings](DBProject_328958186_642666739/Stage_5/screenshots/08_bookings.png)
 
 ---
 
 ## Payments
 Payments management screen.
 
-![Payments](Stage_5/screenshots/09_payments.png)
+![Payments](DBProject_328958186_642666739/Stage_5/screenshots/09_payments.png)
 
 ---
 
 ## Rooms
 Rooms management screen.
 
-![Rooms](Stage_5/screenshots/10_rooms.png)
+![Rooms](DBProject_328958186_642666739/Stage_5/screenshots/10_rooms.png)
 
 ---
 
 ## Services
 Services management screen.
 
-![Services](Stage_5/screenshots/11_services.png)
+![Services](DBProject_328958186_642666739/Stage_5/screenshots/11_services.png)
 
 ---
 
 ## Hotel Services
 Hotel Services management screen.
 
-![Hotel Services](Stage_5/screenshots/12_hotel_services.png)
+![Hotel Services](DBProject_328958186_642666739/Stage_5/screenshots/12_hotel_services.png)
 
 ---
 
 ## Reserved Rooms
 Reserved Rooms management screen.
 
-![Reserved Rooms](Stage_5/screenshots/13_reserved_rooms.png)
+![Reserved Rooms](DBProject_328958186_642666739/Stage_5/screenshots/13_reserved_rooms.png)
 
 ---
 
 ## Reports & Console
 Reports & Actions screen.
 
-![Reports Console](Stage_5/screenshots/14_reports_console.png)
+![Reports Console](DBProject_328958186_642666739/Stage_5/screenshots/14_reports_console.png)
 
 ---
 
 ## Query Result
 Example of executing one of the SQL Queries developed in Stage 2.
 
-![Query Result](Stage_5/screenshots/15_report_result_query.png)
+![Query Result](DBProject_328958186_642666739/Stage_5/screenshots/15_report_result_query.png)
 
 ---
 
 ## Function Result
 Example of executing one of the database Functions developed in Stage 4.
 
-![Function Result](Stage_5/screenshots/16_report_result_function.png)
+![Function Result](DBProject_328958186_642666739/Stage_5/screenshots/16_report_result_function.png)
 
 ---
 
 ## Procedure Result
 Example of executing one of the database Procedures.
 
-![Procedure Result](Stage_5/screenshots/17_report_result_procedure.png)
+![Procedure Result](DBProject_328958186_642666739/Stage_5/screenshots/17_report_result_procedure.png)
 
 ---
 
 ## Main Program Result
 Example of executing one of the Main Programs created in Stage 4.
 
-![Main Program Result](Stage_5/screenshots/18_report_result_main_program.png)
+![Main Program Result](DBProject_328958186_642666739/Stage_5/screenshots/18_report_result_main_program.png)
 
 ---
 
