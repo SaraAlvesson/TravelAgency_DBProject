@@ -1,16 +1,12 @@
-
 services:
-  # -------------------------
-  # PostgreSQL Database
-  # -------------------------
   db:
-    image: postgres:latest
+    image: postgres:16
     container_name: PostgreSQL_DB
     restart: always
     environment:
-    POSTGRES_USER: ${POSTGRES_USER}
-POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      POSTGRES_DB: ${DB_NAME_SECRET}
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: travel_agency
     ports:
       - "5432:5432"
     volumes:
@@ -19,16 +15,13 @@ POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     networks:
       - travelagency_network
 
-  # -------------------------
-  # pgAdmin
-  # -------------------------
   pgadmin:
     image: dpage/pgadmin4
     container_name: pgadminApp
     restart: always
     environment:
-      PGADMIN_DEFAULT_EMAIL: ${Estherk2910@gmail.com}
-      PGADMIN_DEFAULT_PASSWORD: ${291004}
+      PGADMIN_DEFAULT_EMAIL: alvessso@g.jct.ac.il
+      PGADMIN_DEFAULT_PASSWORD: sara_2005
     ports:
       - "8080:80"
     volumes:
@@ -38,15 +31,9 @@ POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     networks:
       - travelagency_network
 
-# -------------------------
-# Volumes
-# -------------------------
 volumes:
   postgres_data:
   pgadmin_data:
 
-# -------------------------
-# Network
-# -------------------------
 networks:
   travelagency_network:
