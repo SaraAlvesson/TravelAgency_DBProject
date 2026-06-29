@@ -845,13 +845,6 @@ export default function PackagesView({
       return false;
     }
 
-    const mismatchMessage = getDestinationMismatchMessage(formData.hotelId, formData.flightId);
-
-    if (mismatchMessage) {
-      showToast(mismatchMessage, 'error');
-      return false;
-    }
-
     if (!formData.startDate) {
       showToast('Start date is required.', 'error');
       return false;

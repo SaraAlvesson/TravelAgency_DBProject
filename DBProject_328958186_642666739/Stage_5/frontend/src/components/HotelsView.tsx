@@ -70,6 +70,8 @@ export default function HotelsView({ hotels, setHotels, destinations }: HotelsVi
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const [dbDestinations, setDbDestinations] = useState<Destination[]>([]);
+  const [destinationSearchText, setDestinationSearchText] = useState('');
+  const [showDestinationResults, setShowDestinationResults] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [destinationFilter, setDestinationFilter] = useState('All');
   const [sortOption, setSortOption] = useState<SortOption>('row');
@@ -165,6 +167,37 @@ export default function HotelsView({ hotels, setHotels, destinations }: HotelsVi
     return `${destination.city}, ${destination.country}`;
   };
 
+  const destinationSearchResults = useMemo(() => {
+    const search = destinationSearchText.toLowerCase().trim();
+
+    const sortedDestinations = [...destinationOptions].sort((a, b) =>
+      getDestinationLabel(String(a.id)).localeCompare(getDestinationLabel(String(b.id)))
+    );
+
+    if (!search) {
+      return sortedDestinations.slice(0, 80);
+    }
+
+    return sortedDestinations
+      .filter(destination => {
+        const label = `${destination.city || ''} ${destination.country || ''}`.toLowerCase();
+        return label.includes(search);
+      })
+      .slice(0, 80);
+  }, [destinationOptions, destinationSearchText]);
+
+  const selectDestination = (destination: Destination) => {
+    const label = getDestinationLabel(String(destination.id));
+
+    setFormData(prev => ({
+      ...prev,
+      destinationId: String(destination.id)
+    }));
+
+    setDestinationSearchText(label === 'Not selected' ? '' : label);
+    setShowDestinationResults(false);
+  };
+
   const showToast = (message: string, type: 'success' | 'error' | 'info' = 'info') => {
     setToastMessage(message);
     setToastType(type);
@@ -215,6 +248,8 @@ export default function HotelsView({ hotels, setHotels, destinations }: HotelsVi
   const clearForm = () => {
     setFormData(emptyForm);
     setSelectedId(null);
+    setDestinationSearchText('');
+    setShowDestinationResults(false);
   };
 
   const resetListView = () => {
@@ -503,6 +538,8 @@ export default function HotelsView({ hotels, setHotels, destinations }: HotelsVi
     }
 
     setSelectedId(hotel.id);
+
+    setDestinationSearchText(getDestinationLabel(hotel.destinationId));
 
     setFormData({
       name: cleanText(hotel.name),
@@ -892,23 +929,88 @@ export default function HotelsView({ hotels, setHotels, destinations }: HotelsVi
               />
             </div>
 
-            <div>
+            <div className="relative">
               <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1">
                 Destination
               </label>
-              <select
-                name="destinationId"
-                value={formData.destinationId || ''}
-                onChange={handleInputChange}
-                className="w-full px-3 py-2 border border-gray-200 rounded-lg text-xs font-medium text-gray-700 bg-white focus:border-blue-500 outline-none"
-              >
-                <option value="">Select destination</option>
-                {destinationOptions.map(destination => (
-                  <option key={destination.id} value={destination.id}>
-                    {destination.city}, {destination.country}
-                  </option>
-                ))}
-              </select>
+
+              <div className="relative">
+                <Search className="absolute left-3 top-2.5 w-3.5 h-3.5 text-gray-400" />
+
+                <input
+                  type="search"
+                  value={destinationSearchText}
+                  onChange={(e) => {
+                    setDestinationSearchText(e.target.value);
+                    setShowDestinationResults(true);
+                    setFormData(prev => ({
+                      ...prev,
+                      destinationId: ''
+                    }));
+                  }}
+                  onFocus={() => setShowDestinationResults(true)}
+                  placeholder="Search destination..."
+                  autoComplete="new-password"
+                  className="w-full pl-8 pr-3 py-2 border border-gray-200 rounded-lg text-xs font-medium text-gray-700 bg-white focus:border-blue-500 outline-none"
+                />
+              </div>
+
+              {showDestinationResults && (
+                <div className="absolute z-50 mt-1 w-full max-h-64 overflow-y-auto bg-white border border-gray-200 rounded-xl shadow-2xl">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFormData(prev => ({
+                        ...prev,
+                        destinationId: ''
+                      }));
+                      setDestinationSearchText('');
+                      setShowDestinationResults(false);
+                    }}
+                    className="w-full text-left px-3 py-2 text-xs text-gray-500 hover:bg-gray-50 border-b border-gray-50"
+                  >
+                    Select destination
+                  </button>
+
+                  {destinationSearchResults.length > 0 ? (
+                    destinationSearchResults.map(destination => (
+                      <button
+                        key={destination.id}
+                        type="button"
+                        onClick={() => selectDestination(destination)}
+                        className={`w-full text-left px-3 py-2 border-b border-gray-50 last:border-b-0 hover:bg-blue-50 ${
+                          String(formData.destinationId || '') === String(destination.id)
+                            ? 'bg-blue-600 text-white'
+                            : 'text-gray-700'
+                        }`}
+                      >
+                        <span className="block text-xs font-bold truncate">
+                          {destination.city}, {destination.country}
+                        </span>
+                        <span className="block text-[10px] opacity-70 truncate">
+                          Destination #{destination.id}
+                        </span>
+                      </button>
+                    ))
+                  ) : (
+                    <div className="px-3 py-3 text-xs text-gray-400 text-center">
+                      No matching destinations found.
+                    </div>
+                  )}
+
+                  {destinationOptions.length > 80 && !destinationSearchText.trim() && (
+                    <div className="px-3 py-2 text-[10px] text-gray-400 text-center bg-gray-50">
+                      Showing first 80 destinations. Type to search more.
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {formData.destinationId && (
+                <div className="mt-2 text-[10px] bg-blue-50 border border-blue-100 text-blue-700 rounded-lg px-3 py-2 font-semibold">
+                  Selected destination: {getDestinationLabel(formData.destinationId)}
+                </div>
+              )}
             </div>
           </div>
 

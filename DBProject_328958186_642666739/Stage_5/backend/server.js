@@ -560,6 +560,68 @@ async function updateServiceHotelLink(req, res) {
   }
 }
 
+
+async function updateReservedRoomLink(req, res) {
+  try {
+    const oldBookingId = req.params.booking_id;
+    const oldRoomId = req.params.room_id;
+    const oldHotelId = req.params.hotel_id;
+
+    const newBookingId = req.body.bookingId ?? req.body.booking_id ?? null;
+    const newRoomId = req.body.roomId ?? req.body.room_id ?? null;
+    const newHotelId = req.body.hotelId ?? req.body.hotel_id ?? null;
+
+    if (!newBookingId || !newRoomId || !newHotelId) {
+      return res.status(400).json({
+        error: "Please choose an existing booking and an existing room.",
+      });
+    }
+
+    const duplicateResult = await pool.query(
+      `
+      SELECT 1
+      FROM reserved_in
+      WHERE booking_id = $1
+        AND room_id = $2
+        AND hotel_id = $3
+        AND NOT (booking_id = $4 AND room_id = $5 AND hotel_id = $6)
+      `,
+      [newBookingId, newRoomId, newHotelId, oldBookingId, oldRoomId, oldHotelId]
+    );
+
+    if (duplicateResult.rows.length > 0) {
+      return res.status(409).json({
+        error: "This booking is already linked to the selected room.",
+      });
+    }
+
+    const result = await pool.query(
+      `
+      UPDATE reserved_in
+      SET booking_id = $1,
+          room_id = $2,
+          hotel_id = $3
+      WHERE booking_id = $4
+        AND room_id = $5
+        AND hotel_id = $6
+      RETURNING booking_id, room_id, hotel_id
+      `,
+      [newBookingId, newRoomId, newHotelId, oldBookingId, oldRoomId, oldHotelId]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({
+        error: "This reserved-room link was not found.",
+      });
+    }
+
+    res.json(result.rows[0]);
+  } catch (error) {
+    console.error("Error updating reserved_in:", error);
+    sendError(res, error, "Could not update this reserved-room link.");
+  }
+}
+
 function registerCrudRoutes(config) {
   for (const route of config.routes) {
     const baseRoute = `/api/${route}`;
@@ -629,6 +691,10 @@ function registerCrudRoutes(config) {
     app.put(`${baseRoute}/${paramPath}`, async (req, res) => {
       if (config.table === "service_hotel") {
         return updateServiceHotelLink(req, res);
+      }
+
+      if (config.table === "reserved_in") {
+        return updateReservedRoomLink(req, res);
       }
 
       try {

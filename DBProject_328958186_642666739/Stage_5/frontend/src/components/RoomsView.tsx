@@ -1119,6 +1119,14 @@ export default function RoomsView({ rooms, setRooms, hotels, bookings }: RoomsVi
 
   const availableCount = visibleRooms.filter(room => getAvailabilityStatus(room) === 'Available').length;
   const occupiedCount = visibleRooms.filter(room => getAvailabilityStatus(room) === 'Occupied').length;
+  const hotelsWithRoomsCount = new Set(
+    visibleRooms
+      .map(room => String(room.hotelId || ''))
+      .filter(hotelId => hotelId.trim() !== '')
+  ).size;
+  const averageNightlyRate = visibleRooms.length === 0
+    ? 0
+    : visibleRooms.reduce((sum, room) => sum + Number(room.pricePerNight || 0), 0) / visibleRooms.length;
 
   const totalPages = Math.ceil(filteredRooms.length / itemsPerPage) || 1;
   const safeCurrentPage = Math.min(currentPage, totalPages);
@@ -1209,6 +1217,56 @@ export default function RoomsView({ rooms, setRooms, hotels, bookings }: RoomsVi
             autoComplete="new-password"
             className="pl-8 pr-3 py-1.5 w-full bg-white border border-gray-200 rounded-xl text-xs font-medium focus:ring-1 focus:ring-blue-500 outline-none"
           />
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="p-5 bg-white border border-slate-200 rounded-xl shadow-sm">
+          <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">
+            Total Rooms
+          </span>
+          <span className="text-2xl font-display font-bold text-slate-900 mt-1 block">
+            {visibleRooms.length}
+          </span>
+          <span className="text-[10px] text-slate-500 font-semibold mt-1 block">
+            All room records loaded
+          </span>
+        </div>
+
+        <div className="p-5 bg-white border border-slate-200 rounded-xl shadow-sm">
+          <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">
+            Available Rooms
+          </span>
+          <span className="text-2xl font-display font-bold text-emerald-700 mt-1 block">
+            {availableCount}
+          </span>
+          <span className="text-[10px] text-slate-500 font-semibold mt-1 block">
+            Ready for new assignments
+          </span>
+        </div>
+
+        <div className="p-5 bg-white border border-slate-200 rounded-xl shadow-sm">
+          <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">
+            Occupied Rooms
+          </span>
+          <span className="text-2xl font-display font-bold text-red-600 mt-1 block">
+            {occupiedCount}
+          </span>
+          <span className="text-[10px] text-slate-500 font-semibold mt-1 block">
+            Linked to active bookings
+          </span>
+        </div>
+
+        <div className="p-5 bg-white border border-slate-200 rounded-xl shadow-sm">
+          <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">
+            Hotels With Rooms
+          </span>
+          <span className="text-2xl font-display font-bold text-slate-900 mt-1 block">
+            {hotelsWithRoomsCount}
+          </span>
+          <span className="text-[10px] text-slate-500 font-semibold mt-1 block">
+            Avg rate: ${averageNightlyRate.toFixed(2)}
+          </span>
         </div>
       </div>
 

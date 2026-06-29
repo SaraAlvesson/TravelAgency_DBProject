@@ -458,6 +458,24 @@ export default function ReservedRoomsView({
   const selectedRoom = formData.roomId ? roomMap.get(String(formData.roomId)) : undefined;
   const selectedHotelId = selectedRoom?.hotelId || (formData as any).hotelId || '';
 
+  const getExpectedHotelIdForBooking = (bookingId: string | undefined | null) => {
+    if (!bookingId) {
+      return '';
+    }
+
+    const booking = bookingMap.get(String(bookingId));
+
+    if (!booking?.packageId) {
+      return '';
+    }
+
+    const pkg = packageMap.get(String(booking.packageId));
+
+    return pkg?.hotelId ? String(pkg.hotelId) : '';
+  };
+
+  const selectedBookingExpectedHotelId = getExpectedHotelIdForBooking(formData.bookingId);
+
   const bookingSearchResults = useMemo(() => {
     const search = bookingSearchQuery.toLowerCase().trim();
 
@@ -489,6 +507,7 @@ export default function ReservedRoomsView({
 
   const roomSearchResults = useMemo(() => {
     const search = roomSearchQuery.toLowerCase().trim();
+    const expectedHotelId = getExpectedHotelIdForBooking(formData.bookingId);
 
     const results = roomOptions.filter(room => {
       const isOriginalRoom = originalRoomId && String(room.id) === String(originalRoomId);
@@ -496,6 +515,10 @@ export default function ReservedRoomsView({
       const canBeAssigned = Boolean(room.isAvailable) || Boolean(isOriginalRoom) || Boolean(roomLinkedToCurrentBooking);
 
       if (!canBeAssigned) {
+        return false;
+      }
+
+      if (expectedHotelId && String(room.hotelId || '') !== String(expectedHotelId)) {
         return false;
       }
 
@@ -519,7 +542,7 @@ export default function ReservedRoomsView({
     });
 
     return results.slice(0, MAX_SEARCH_RESULTS);
-  }, [roomOptions, roomSearchQuery, roomMap, hotelMap, originalRoomId, formData.bookingId]);
+  }, [roomOptions, roomSearchQuery, roomMap, hotelMap, originalRoomId, formData.bookingId, bookingMap, packageMap]);
 
   const filteredReservedRooms = useMemo(() => {
     const search = searchQuery.toLowerCase().trim();
@@ -665,6 +688,13 @@ export default function ReservedRoomsView({
       return false;
     }
 
+    const expectedHotelId = getExpectedHotelIdForBooking(formData.bookingId);
+
+    if (expectedHotelId && String(room.hotelId || '') !== String(expectedHotelId)) {
+      showToast('Please choose an available room from the hotel that belongs to this booking package.', 'error');
+      return false;
+    }
+
     if (cleanText(booking.status).toLowerCase() === 'cancelled') {
       showToast('Cancelled bookings cannot receive room reservations.', 'error');
       return false;
@@ -688,11 +718,26 @@ export default function ReservedRoomsView({
 
   const selectBooking = (booking: Booking) => {
     const label = getBookingLabel(booking.id);
+    const expectedHotelId = getExpectedHotelIdForBooking(String(booking.id));
 
-    setFormData(prev => ({
-      ...prev,
-      bookingId: String(booking.id)
-    }));
+    setFormData(prev => {
+      const currentRoom = prev.roomId ? roomMap.get(String(prev.roomId)) : undefined;
+      const roomStillMatchesBooking =
+        !expectedHotelId ||
+        !currentRoom ||
+        String(currentRoom.hotelId || '') === String(expectedHotelId);
+
+      return {
+        ...prev,
+        bookingId: String(booking.id),
+        roomId: roomStillMatchesBooking ? prev.roomId : '',
+        hotelId: roomStillMatchesBooking ? prev.hotelId : ''
+      } as Partial<ReservedRoom>;
+    });
+
+    if (expectedHotelId) {
+      setRoomSearchQuery('');
+    }
 
     setBookingSearchQuery(label.title);
     setShowBookingResults(false);
@@ -867,13 +912,13 @@ export default function ReservedRoomsView({
       const savedItem: DbReservedRoom = await response.json();
       const newItem = mapDbReservedRoomToFrontend(savedItem);
 
-      await updateRoomAllocation(newItem.roomId, newItem.bookingId);
-      await loadRoomsFromDatabase();
+      // Room details and availability are managed in Rooms Allocation.
+      // This screen updates only the booking-room link.
 
       setReservedRooms(prev => [newItem, ...prev]);
       clearForm();
 
-      showToast('Room allocated successfully. The room is now marked as occupied.', 'success');
+      showToast('Room allocated successfully.', 'success');
     } catch (error) {
       console.error('Error adding reserved room:', error);
       showToast(error instanceof Error ? error.message : 'Room reservation link was not added.', 'error');
@@ -937,12 +982,8 @@ export default function ReservedRoomsView({
       const updatedDbItem: DbReservedRoom = await response.json();
       const updatedItem = mapDbReservedRoomToFrontend(updatedDbItem);
 
-      if (String(originalRoomId) !== String(updatedItem.roomId)) {
-        await updateRoomAllocation(originalRoomId, null);
-      }
-
-      await updateRoomAllocation(updatedItem.roomId, updatedItem.bookingId);
-      await loadRoomsFromDatabase();
+      // Room details and availability are managed in Rooms Allocation.
+      // This screen updates only the booking-room link.
 
       setReservedRooms(prev =>
         prev.map(item => String(item.id) === String(selectedId) ? updatedItem : item)
@@ -966,7 +1007,7 @@ export default function ReservedRoomsView({
       setShowBookingResults(false);
       setShowRoomResults(false);
 
-      showToast('Reservation link updated successfully. Room availability was updated too.', 'success');
+      showToast('Reservation link updated successfully.', 'success');
     } catch (error) {
       console.error('Error updating reserved room:', error);
       showToast(error instanceof Error ? error.message : 'Reservation link was not updated.', 'error');
@@ -991,13 +1032,13 @@ export default function ReservedRoomsView({
 
       if (!response.ok) throw new Error(await getResponseErrorMessage(response));
 
-      await updateRoomAllocation(originalRoomId, null);
-      await loadRoomsFromDatabase();
+      // Room details and availability are managed in Rooms Allocation.
+      // This screen removes only the booking-room link.
 
       setReservedRooms(prev => prev.filter(item => String(item.id) !== String(selectedId)));
       clearForm();
 
-      showToast('Reservation link removed. The room is now available again.', 'success');
+      showToast('Reservation link removed successfully.', 'success');
     } catch (error) {
       console.error('Error deleting reserved room:', error);
       showToast(error instanceof Error ? error.message : 'Room reservation link was not deleted.', 'error');
@@ -1154,14 +1195,14 @@ export default function ReservedRoomsView({
                 }}
                 onFocus={() => setShowRoomResults(true)}
                 onBlur={closeOpenListsLater}
-                placeholder={`Search all ${roomOptions.length} available rooms...`}
+                placeholder={formData.bookingId ? 'Search available rooms for this booking hotel...' : `Choose booking first, then search rooms...`}
                 autoComplete="new-password"
                 className="w-full pl-8 pr-3 py-2 border border-gray-200 rounded-lg text-xs font-semibold text-gray-700 bg-white focus:border-blue-500 outline-none"
               />
             </div>
 
             <p className="text-[10px] text-slate-400 font-semibold mt-1">
-              Showing up to {MAX_SEARCH_RESULTS} available rooms. Type more letters to search the full room list.
+              After choosing a booking, this list shows available rooms from the booking package hotel only.
             </p>
 
             {showRoomResults && (
@@ -1183,7 +1224,7 @@ export default function ReservedRoomsView({
                 })}
 
                 {roomSearchResults.length === 0 && (
-                  <div className="px-3 py-3 text-xs text-gray-400">No matching rooms found.</div>
+                  <div className="px-3 py-3 text-xs text-gray-400">No available rooms found for this booking hotel.</div>
                 )}
               </div>
             )}

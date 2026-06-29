@@ -66,6 +66,11 @@ export default function FlightsView({ flights, setFlights, destinations }: Fligh
   const [formData, setFormData] = useState<Partial<Flight>>(emptyForm);
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
+  const [originSearchQuery, setOriginSearchQuery] = useState('');
+  const [showOriginResults, setShowOriginResults] = useState(false);
+  const [destinationSearchQuery, setDestinationSearchQuery] = useState('');
+  const [showDestinationResults, setShowDestinationResults] = useState(false);
+
   const [dbDestinations, setDbDestinations] = useState<Destination[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [destinationFilter, setDestinationFilter] = useState('All');
@@ -160,6 +165,76 @@ export default function FlightsView({ flights, setFlights, destinations }: Fligh
     return `${destination.city}, ${destination.country}`;
   };
 
+  const getDestinationSearchLabel = (destination: Destination) => {
+    return `${destination.city}, ${destination.country}`;
+  };
+
+  const destinationSearchResults = useMemo(() => {
+    const search = destinationSearchQuery.toLowerCase().trim();
+
+    return destinationOptions
+      .filter(destination => {
+        const label = getDestinationSearchLabel(destination);
+
+        return [
+          destination.id,
+          destination.city,
+          destination.country,
+          label
+        ]
+          .join(' ')
+          .toLowerCase()
+          .includes(search);
+      })
+      .sort((a, b) => getDestinationSearchLabel(a).localeCompare(getDestinationSearchLabel(b)))
+      .slice(0, 80);
+  }, [destinationOptions, destinationSearchQuery]);
+
+  const originSearchResults = useMemo(() => {
+    const search = originSearchQuery.toLowerCase().trim();
+
+    return destinationOptions
+      .filter(destination => {
+        const label = getDestinationSearchLabel(destination);
+
+        return [
+          destination.id,
+          destination.city,
+          destination.country,
+          label
+        ]
+          .join(' ')
+          .toLowerCase()
+          .includes(search);
+      })
+      .sort((a, b) => getDestinationSearchLabel(a).localeCompare(getDestinationSearchLabel(b)))
+      .slice(0, 80);
+  }, [destinationOptions, originSearchQuery]);
+
+  const selectOriginDestination = (destination: Destination) => {
+    const label = getDestinationSearchLabel(destination);
+
+    setFormData(prev => ({
+      ...prev,
+      originAirport: label
+    }));
+
+    setOriginSearchQuery(label);
+    setShowOriginResults(false);
+  };
+
+  const selectFlightDestination = (destination: Destination) => {
+    const label = getDestinationSearchLabel(destination);
+
+    setFormData(prev => ({
+      ...prev,
+      destinationId: String(destination.id)
+    }));
+
+    setDestinationSearchQuery(label);
+    setShowDestinationResults(false);
+  };
+
   const showToast = (message: string, type: 'success' | 'error' | 'info' = 'info') => {
     setToastMessage(message);
     setToastType(type);
@@ -207,6 +282,10 @@ export default function FlightsView({ flights, setFlights, destinations }: Fligh
   const clearForm = () => {
     setFormData(emptyForm);
     setSelectedId(null);
+    setOriginSearchQuery('');
+    setShowOriginResults(false);
+    setDestinationSearchQuery('');
+    setShowDestinationResults(false);
   };
 
   const resetListView = () => {
@@ -488,6 +567,11 @@ export default function FlightsView({ flights, setFlights, destinations }: Fligh
       isCancelled: Boolean(flight.isCancelled)
     });
 
+    setOriginSearchQuery(cleanText(flight.originAirport));
+    setDestinationSearchQuery(flight.destinationId ? getDestinationLabel(flight.destinationId) : '');
+    setShowOriginResults(false);
+    setShowDestinationResults(false);
+
     showToast(`Loaded ${flight.airlineName} for update.`, 'info');
   };
 
@@ -527,6 +611,10 @@ export default function FlightsView({ flights, setFlights, destinations }: Fligh
 
       setSelectedId(updatedFlight.id);
       setFormData(updatedFlight);
+      setOriginSearchQuery(cleanText(updatedFlight.originAirport));
+      setDestinationSearchQuery(updatedFlight.destinationId ? getDestinationLabel(updatedFlight.destinationId) : '');
+      setShowOriginResults(false);
+      setShowDestinationResults(false);
 
       showToast(`Flight ${updatedFlight.airlineName} updated successfully.`, 'success');
     } catch (error) {
@@ -595,6 +683,10 @@ export default function FlightsView({ flights, setFlights, destinations }: Fligh
 
       setSelectedId(cancelledFlight.id);
       setFormData(cancelledFlight);
+      setOriginSearchQuery(cleanText(cancelledFlight.originAirport));
+      setDestinationSearchQuery(cancelledFlight.destinationId ? getDestinationLabel(cancelledFlight.destinationId) : '');
+      setShowOriginResults(false);
+      setShowDestinationResults(false);
 
       showToast(`Flight ${cancelledFlight.airlineName} was not deleted. It was marked as cancelled.`, 'success');
     } catch (error) {
@@ -894,38 +986,123 @@ export default function FlightsView({ flights, setFlights, destinations }: Fligh
             />
           </div>
 
-          <div>
+          <div className="relative">
             <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1">
               Origin
             </label>
-            <input
-              type="text"
-              name="originAirport"
-              value={formData.originAirport || ''}
-              onChange={handleInputChange}
-              placeholder="Enter origin airport or city"
-              autoComplete="new-password"
-              className="w-full px-3 py-2 border border-gray-200 rounded-lg text-xs font-medium focus:border-blue-500 outline-none"
-            />
+
+            <div className="relative">
+              <Search className="absolute left-3 top-2.5 w-3.5 h-3.5 text-gray-400" />
+
+              <input
+                type="search"
+                value={originSearchQuery}
+                onChange={(e) => {
+                  const value = e.target.value;
+                  setOriginSearchQuery(value);
+                  setShowOriginResults(true);
+                  setFormData(prev => ({
+                    ...prev,
+                    originAirport: value
+                  }));
+                }}
+                onFocus={() => setShowOriginResults(true)}
+                placeholder="Search origin from destinations..."
+                autoComplete="new-password"
+                autoCorrect="off"
+                autoCapitalize="off"
+                spellCheck={false}
+                className="w-full pl-8 pr-3 py-2 border border-gray-200 rounded-lg text-xs font-medium focus:border-blue-500 outline-none bg-white"
+              />
+            </div>
+
+            {showOriginResults && (
+              <div className="absolute z-40 mt-1 w-full max-h-64 overflow-y-auto bg-white border border-gray-200 rounded-xl shadow-xl">
+                {originSearchResults.length > 0 ? (
+                  originSearchResults.map(destination => (
+                    <button
+                      key={destination.id}
+                      type="button"
+                      onClick={() => selectOriginDestination(destination)}
+                      className="w-full text-left px-3 py-2 hover:bg-blue-50 border-b border-gray-50 last:border-b-0"
+                    >
+                      <div className="text-xs font-bold text-gray-900">
+                        {destination.city}, {destination.country}
+                      </div>
+                      <div className="text-[10px] text-gray-500 mt-0.5">
+                        Origin will be saved as text.
+                      </div>
+                    </button>
+                  ))
+                ) : (
+                  <div className="px-3 py-3 text-xs text-gray-400">
+                    No matching origin found.
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
-          <div>
+          <div className="relative">
             <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1">
               Destination
             </label>
-            <select
-              name="destinationId"
-              value={formData.destinationId || ''}
-              onChange={handleInputChange}
-              className="w-full px-3 py-2 border border-gray-200 rounded-lg text-xs font-medium text-gray-700 bg-white focus:border-blue-500 outline-none"
-            >
-              <option value="">Select destination</option>
-              {destinationOptions.map(destination => (
-                <option key={destination.id} value={destination.id}>
-                  {destination.city}, {destination.country}
-                </option>
-              ))}
-            </select>
+
+            <div className="relative">
+              <Search className="absolute left-3 top-2.5 w-3.5 h-3.5 text-gray-400" />
+
+              <input
+                type="search"
+                value={destinationSearchQuery}
+                onChange={(e) => {
+                  setDestinationSearchQuery(e.target.value);
+                  setShowDestinationResults(true);
+                  setFormData(prev => ({
+                    ...prev,
+                    destinationId: ''
+                  }));
+                }}
+                onFocus={() => setShowDestinationResults(true)}
+                placeholder="Search destination..."
+                autoComplete="new-password"
+                autoCorrect="off"
+                autoCapitalize="off"
+                spellCheck={false}
+                className="w-full pl-8 pr-3 py-2 border border-gray-200 rounded-lg text-xs font-medium focus:border-blue-500 outline-none bg-white"
+              />
+            </div>
+
+            {showDestinationResults && (
+              <div className="absolute z-40 mt-1 w-full max-h-64 overflow-y-auto bg-white border border-gray-200 rounded-xl shadow-xl">
+                {destinationSearchResults.length > 0 ? (
+                  destinationSearchResults.map(destination => (
+                    <button
+                      key={destination.id}
+                      type="button"
+                      onClick={() => selectFlightDestination(destination)}
+                      className="w-full text-left px-3 py-2 hover:bg-blue-50 border-b border-gray-50 last:border-b-0"
+                    >
+                      <div className="text-xs font-bold text-gray-900">
+                        {destination.city}, {destination.country}
+                      </div>
+                      <div className="text-[10px] text-gray-500 mt-0.5">
+                        Destination ID: {destination.id}
+                      </div>
+                    </button>
+                  ))
+                ) : (
+                  <div className="px-3 py-3 text-xs text-gray-400">
+                    No matching destination found.
+                  </div>
+                )}
+              </div>
+            )}
+
+            {formData.destinationId && (
+              <div className="mt-2 text-[10px] bg-blue-50 border border-blue-100 text-blue-700 rounded-lg px-3 py-2 font-semibold">
+                Selected destination: {getDestinationLabel(formData.destinationId)}
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-2 gap-3">

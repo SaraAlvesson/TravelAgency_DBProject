@@ -521,6 +521,8 @@ export default function PaymentsView({
   };
 
   const buildPaymentBody = () => {
+    const paymentReference = cleanText(formData.referenceNumber || formData.reference);
+
     return {
       bookingId: formData.bookingId || null,
       amount: formData.amount ?? null,
@@ -530,7 +532,13 @@ export default function PaymentsView({
       // that is displayed as Not filled in this screen.
       paymentMethod: formData.paymentMethod || 'Not filled',
       paymentStatus: formData.status || null,
-      referenceNumber: cleanText(formData.referenceNumber || formData.reference) || null
+
+      // Send the reference in all common names used by the backend routes.
+      // This keeps add/update working even if server.js reads a different alias.
+      referenceNumber: paymentReference || null,
+      reference: paymentReference || null,
+      paymentReferenceCode: paymentReference || null,
+      payment_reference_code: paymentReference || null
     };
   };
 
@@ -592,6 +600,11 @@ export default function PaymentsView({
 
     if (!formData.status) {
       showToast('Payment status is required.', 'error');
+      return false;
+    }
+
+    if (!cleanText(formData.referenceNumber || formData.reference)) {
+      showToast('Payment reference is required.', 'error');
       return false;
     }
 
@@ -920,13 +933,18 @@ export default function PaymentsView({
   };
 
   const buildRefundedPaymentBody = (payment: Payment) => {
+    const paymentReference = cleanText(payment.referenceNumber || payment.reference);
+
     return {
       bookingId: payment.bookingId || null,
       amount: payment.amount ?? null,
       paymentDate: payment.paymentDate || payment.date || null,
       paymentMethod: payment.paymentMethod || payment.method || 'Not filled',
       paymentStatus: 'Refunded',
-      referenceNumber: cleanText(payment.referenceNumber || payment.reference) || null
+      referenceNumber: paymentReference || null,
+      reference: paymentReference || null,
+      paymentReferenceCode: paymentReference || null,
+      payment_reference_code: paymentReference || null
     };
   };
 
@@ -1422,7 +1440,7 @@ export default function PaymentsView({
               className="w-full px-3 py-2 border border-gray-200 bg-white rounded-lg text-xs font-mono font-bold text-gray-600 outline-none focus:border-blue-500"
             />
             <p className="text-[10px] text-slate-400 font-semibold mt-1">
-              Optional code. A new suggested reference is generated for every new payment.
+              Required unique code. A new suggested reference is generated for every new payment, and it can be edited.
             </p>
           </div>
 
