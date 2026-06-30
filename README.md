@@ -2340,45 +2340,82 @@ SERVER_PORT=5000
 
 # Running the Project
 
+You can run the system using one of the following two options:
+
+---
+
+## Option 1: Quick Docker Setup (For Grading)
+
+Use this option to run the entire application (Database, Backend, and Frontend) automatically in a single command.
+
+### Step 1
+Open your terminal in the root directory of the project and run:
+```bash
+docker-compose up
+```
+
+### Step 2
+Once the containers are ready, open your browser and navigate to:
+```text
+http://localhost:3000
+```
+
+---
+
+# Option 2: Manual Setup (For Development)
+
+---
+
 Run the system in the following order:
 
-## Step 1
+
+
+### Step 1
 
 Start Docker:
 
 ```bash
+
 docker-compose up -d
+
 ```
 
----
 
-## Step 2
+
+### Step 2
 
 Run the backend:
 
 ```bash
+
 npm run dev
+
 ```
 
----
 
-## Step 3
+
+### Step 3
 
 Run the frontend:
 
 ```bash
+
 npm run dev
-```
-
----
-
-## Step 4
-
-Open:
 
 ```
+
+
+
+### Step 4
+
+Open your browser and navigate to:
+
+```text
+
 http://localhost:3000
+
 ```
+---
 
 The application is now connected to the PostgreSQL database and all screens display live data.
 
