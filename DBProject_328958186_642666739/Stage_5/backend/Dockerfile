@@ -1,5 +1,5 @@
 # השתמשנו בגרסת Node יציבה שמתאימה ל-package.json שלך
-FROM node:18-alpine
+FROM node:20-alpine
 
 WORKDIR /usr/src/app
 

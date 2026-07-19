@@ -1,26 +1,7 @@
-version: '3.8'
-
 services:
-  db:
-    image: postgres:16
-    container_name: PostgreSQL_DB
-    restart: always
-    environment:
-      POSTGRES_USER: ${DB_USER}
-      POSTGRES_PASSWORD: ${DB_PASSWORD}
-      POSTGRES_DB: ${DB_NAME}
-    ports:
-      - "5432:5432"
-    volumes:
-      - ./init-db:/docker-entrypoint-initdb.d
-      - postgres_data:/var/lib/postgresql
-    networks:
-      - travelagency_network
-
   web:
     container_name: VoyageFlow_Backend
     build:
-      # נתיב כפול ומדויק לפי התמונה: התיקייה הראשית -> התיקייה הפנימית -> Stage_5
       context: ./DBProject_328958186_642666739/Stage_5/backend
       dockerfile: Dockerfile
     restart: always
@@ -33,15 +14,12 @@ services:
       - DB_USER=${DB_USER}
       - DB_PASSWORD=${DB_PASSWORD}
       - DB_NAME=${DB_NAME}
-    depends_on:
-      - db
     networks:
       - travelagency_network
 
   frontend:
     container_name: VoyageFlow_Frontend
     build:
-      # נתיב כפול ומדויק לפי התמונה: התיקייה הראשית -> התיקייה הפנימית -> Stage_5
       context: ./DBProject_328958186_642666739/Stage_5/frontend
       dockerfile: Dockerfile
     restart: always
@@ -61,16 +39,10 @@ services:
       PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_PASSWORD}
     ports:
       - "8080:80"
-    volumes:
-      - pgadmin_data:/var/lib/pgadmin
-    depends_on:
-      - db
     networks:
       - travelagency_network
 
-volumes:
-  postgres_data:
-  pgadmin_data:
-
 networks:
   travelagency_network:
+    external: true
+    name: dbproject_328958186_642666739_travelagency_network
