@@ -2249,175 +2249,83 @@ DBProject_328958186_642666739
 
 The application uses PostgreSQL running inside Docker.
 
-Two Docker containers are used:
+The Docker Compose configuration automatically starts all required services:
 
-• PostgreSQL Database
+- PostgreSQL Database
+- Backend Server
+- Frontend Application
 
-• pgAdmin
-
-The database is created automatically using the SQL initialization files.
+The database is initialized automatically using the provided SQL initialization files.
 
 ---
 
 # Backend Setup
 
-Navigate to:
+The backend is implemented using **Node.js** and **Express.js**.
 
-```
+It exposes REST API endpoints for all database tables, reports, and actions, and communicates directly with the PostgreSQL database.
 
-Stage_5/backend
-
-```
-
-Install dependencies:
-
-```bash
-npm install
-```
-
-Run the backend:
-
-```bash
-npm run dev
-```
-
-The backend starts on:
-
-```
-http://localhost:5000
-```
-
-The backend exposes REST APIs for every table in the project together with the Reports & Actions module.
+The backend service is started automatically by Docker Compose.
 
 ---
 
 # Frontend Setup
 
-Navigate to:
+The frontend is implemented using **React (Vite)**.
 
-```
+It communicates with the backend through HTTP requests and provides the graphical interface for managing the database.
 
-Stage_5/frontend
-
-```
-
-Install dependencies:
-
-```bash
-npm install
-```
-
-Run the frontend:
-
-```bash
-npm run dev
-```
-
-The application opens at:
-
-```
-http://localhost:3000
-```
-
-The frontend communicates directly with the backend using HTTP requests.
+The frontend service is started automatically by Docker Compose.
 
 ---
 
 # Environment Variables
 
-Before running the backend, create a local `.env` file inside `Stage_5/backend` according to the local PostgreSQL settings.
+The required environment variables are already configured for the Docker environment and are loaded automatically when the application starts.
 
-Example structure:
-
-DB_HOST=localhost
-DB_PORT=5432
-DB_NAME=travel_agency
-DB_USER=postgres
-DB_PASSWORD=your_password
-SERVER_PORT=5000
+No manual configuration is required.
 
 ---
 
 # Running the Project
 
-You can run the system using one of the following two options:
+Run the entire system using Docker Compose.
 
 ---
 
-## Option 1: Quick Docker Setup (For Grading)
+## Step 1
 
-Use this option to run the entire application (Database, Backend, and Frontend) automatically in a single command.
+Open a terminal in the root directory of the project and run:
 
-### Step 1
-Open your terminal in the root directory of the project and run:
 ```bash
-docker-compose up
-```
-
-### Step 2
-Once the containers are ready, open your browser and navigate to:
-```text
-http://localhost:3000
+docker-compose up --build
 ```
 
 ---
 
-# Option 2: Manual Setup (For Development)
+## Step 2
+
+Wait until all containers are up and running.
 
 ---
 
-Run the system in the following order:
-
-
-
-### Step 1
-
-Start Docker:
-
-```bash
-
-docker-compose up -d
-
-```
-
-
-
-### Step 2
-
-Run the backend:
-
-```bash
-
-npm run dev
-
-```
-
-
-
-### Step 3
-
-Run the frontend:
-
-```bash
-
-npm run dev
-
-```
-
-
-
-### Step 4
+## Step 3
 
 Open your browser and navigate to:
 
 ```text
-
 http://localhost:3000
-
 ```
+
 ---
 
-The application is now connected to the PostgreSQL database and all screens display live data.
+The application automatically starts all required services:
+
+- PostgreSQL Database
+- Backend Server
+- Frontend Application
+
+No additional installation or manual commands are required.
 
 ---
 # Application Features
