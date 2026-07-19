@@ -20,7 +20,8 @@ services:
   web:
     container_name: VoyageFlow_Backend
     build:
-      context: ./backend
+      # נתיב כפול ומדויק לפי התמונה: התיקייה הראשית -> התיקייה הפנימית -> Stage_5
+      context: ./DBProject_328958186_642666739/Stage_5/backend
       dockerfile: Dockerfile
     restart: always
     ports:
@@ -40,7 +41,8 @@ services:
   frontend:
     container_name: VoyageFlow_Frontend
     build:
-      context: ./frontend
+      # נתיב כפול ומדויק לפי התמונה: התיקייה הראשית -> התיקייה הפנימית -> Stage_5
+      context: ./DBProject_328958186_642666739/Stage_5/frontend
       dockerfile: Dockerfile
     restart: always
     ports:
